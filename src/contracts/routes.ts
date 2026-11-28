@@ -4,6 +4,8 @@ const seg = encodeURIComponent;
 export const routes = {
   landing: () => '/',
   landingCollections: () => '/#collections',
+  landingAbout: () => '/#story',
+  landingReviews: () => '/#reviews',
   collections: { detail: (slug: string) => `/collections/${seg(slug)}` },
   products: {
     list: () => '/products',
