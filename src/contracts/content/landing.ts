@@ -129,6 +129,8 @@ export interface BulkContent {
 
 export interface LandingContent {
   hero: LandingHeroContent;
+  /** The galaxy behind every section below the hero, dim enough to read text on. */
+  sky: FileRef;
   headings: Record<LandingSectionKey, SectionHeading>;
   customise: CustomiseContent;
   story: StoryContent;
