@@ -7,6 +7,8 @@ export const routes = {
   landingAbout: () => '/#story',
   landingReviews: () => '/#reviews',
   collections: { detail: (slug: string) => `/collections/${seg(slug)}` },
+  /** The same collections, inside the signed-in customer pages. */
+  customerCollections: { detail: (slug: string) => `/home/collections/${seg(slug)}` },
   products: {
     list: () => '/products',
     detail: (slug: string) => `/products/${seg(slug)}`,
