@@ -363,7 +363,7 @@ Names, types and meaning only — **no values**. Validated at boot with Zod (`co
 |---|---|---|
 | `NEXT_PUBLIC_SITE_URL` | url | canonical site URL (SEO, sitemap) |
 | `ALLOW_INDEXING` | `true \| false` | `web` only. Search engines are blocked unless `true`; set at public launch |
-| `ADMIN_GATE_USER` / `ADMIN_GATE_PASSWORD` | string / secret | `admin` only. Temporary password gate on deployed builds until admin sign-in exists |
+| `ADMIN_GATE_USER` / `ADMIN_GATE_PASSWORD` | string / secret | `admin` only. Temporary sign-in for the one admin (email or user name, and password) until the backend sign-in exists |
 | `NEXT_PUBLIC_ASSET_BASE_URL` | url | image variant base URL |
 | `API_INTERNAL_URL` | url | Express base URL used by rewrites and server components |
 | `REVALIDATE_SECRET` | secret | must equal API's value |

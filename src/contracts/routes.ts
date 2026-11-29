@@ -8,12 +8,23 @@ export const routes = {
   landingReviews: () => '/#reviews',
   collections: { detail: (slug: string) => `/collections/${seg(slug)}` },
   /** The same collections, inside the signed-in customer pages. */
-  customerCollections: { detail: (slug: string) => `/home/collections/${seg(slug)}` },
+  customerCollections: {
+    detail: (slug: string) => `/home/collections/${seg(slug)}`,
+    subcategory: (slug: string, sub: string) => `/home/collections/${seg(slug)}/${seg(sub)}`,
+  },
   products: {
     list: () => '/products',
     detail: (slug: string) => `/products/${seg(slug)}`,
   },
+  /** The shop and product pages, inside the signed-in customer pages. */
+  customerProducts: {
+    list: () => '/home/products',
+    /** Every piece, with search and filters. */
+    all: () => '/home/products/all',
+    detail: (slug: string) => `/home/products/${seg(slug)}`,
+  },
   contact: () => '/contact',
+  customerContact: () => '/home/contact',
   privacy: () => '/privacy',
   terms: () => '/terms',
   auth: {
