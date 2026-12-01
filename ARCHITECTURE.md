@@ -45,20 +45,27 @@
 | Forms / validation | React Hook Form + Zod | 7 / 4 |
 | Backend | Express | 5 |
 | Database | PostgreSQL (Railway) | 17 |
-| Query layer / migrations | Drizzle ORM + drizzle-kit (SQL migrations committed) | latest 0.x, exact pin |
-| Queue | pg-boss | pin at scaffold |
-| Password hashing | argon2 (Argon2id) | pin at scaffold |
-| Google login | Authorization Code + PKCE via `arctic` | pin at scaffold |
-| Email | Nodemailer | 7 |
+| Query layer / migrations | Drizzle ORM + drizzle-kit (SQL migrations committed), `pg` driver | 0.45.4 / 0.31.11 |
+| Queue | pg-boss | 12.40.0 |
+| Password hashing | argon2 (Argon2id) | 0.45.2 |
+| Google login | Authorization Code + PKCE, own small client (`identity.google-client.ts`) | none |
+| Email | Nodemailer | 10 |
 | File storage | Cloudflare R2 via `@aws-sdk/client-s3` | 3 |
 | Image processing | sharp | 0.34 |
 | PDF receipts | pdfkit | pin at scaffold |
-| Logging | pino | pin at scaffold |
-| Security middleware | helmet, express-rate-limit | pin at scaffold |
+| Logging | pino | 10.4.0 |
+| Security middleware | helmet, express-rate-limit | 8.3.0 / 8.7.5 |
 | Error monitoring | Sentry (web + api + worker) | pin at scaffold |
 | Testing | Vitest, Supertest, Testcontainers (Postgres), Testing Library, Playwright, axe-core | Playwright 1; others pin at scaffold |
 
 > **Version rule:** majors above reflect the latest stable known at blueprint time. At scaffold, confirm each with `npm view <pkg> version`, commit each `package-lock.json`, then **freeze this table**. Upgrading a major means editing this table in the same PR.
+
+**Differences so far (1 December 2026)**
+- **Node:** the code is built and tested on Node 22 (`engines >=22.14` in `backend`, `22.x` in `web` and `admin`). Moving to 24 is still open.
+- **Nodemailer 10**, not 7: version 7 has high-severity security advisories.
+- **`arctic` is not used:** it is no longer maintained.
+- **TanStack Query and React Hook Form are not added yet.** The account screens read data in server components and send changes through a small API client (`shared/lib/api-client.ts`), checked with the contracts Zod schemas. Add the two libraries when lists and polling are connected.
+- Tests: Vitest and Supertest against a local PostgreSQL test database (no Docker, so no Testcontainers yet). ESLint (with `jsx-a11y` and `boundaries`) is not set up; `dependency-cruiser` checks boundaries.
 
 ## 0.3 Repository layout
 
@@ -78,9 +85,10 @@ admin/                      # Next.js: admin dashboard, port 3002
 backend/                    # Express, port 4000
 ├── ARCHITECTURE.md         # master copy of this section
 ├── drizzle/                # SQL migrations
+├── scripts/                # local PostgreSQL, migrate, seed, create admin
 └── src/
     ├── contracts/          # MASTER copy: types, enums, error codes, route builders, Zod schemas
-    ├── core/               # shared infrastructure (see 2.3)
+    ├── core/               # shared infrastructure (see 2.3); core/db/schema holds the table definitions
     ├── modules/<module>/   # backend modules (see 0.5)
     ├── composition-root.ts # wires ports to implementations
     ├── server.ts           # HTTP entry
@@ -276,7 +284,7 @@ export interface Notification {
 ## 0.8 API contract format
 
 - **Base path:** `/api/v1`. JSON only (UTF-8). Presigned file uploads go browser → R2, never through the API.
-- **Auth:** httpOnly session cookie: `nat_session` for `web`, `nat_admin_session` for `admin`. The names differ because browsers share cookies across ports on `localhost`. Mutating requests (`POST/PUT/PATCH/DELETE`) must send `X-CSRF-Token`.
+- **Auth:** httpOnly session cookie: `nat_session` for `web`, `nat_admin_session` for `admin`. The names differ because browsers share cookies across ports on `localhost`. Mutating requests (`POST/PUT/PATCH/DELETE`) must send `X-CSRF-Token`: `GET /auth/csrf` (admin: `GET /auth/admin/csrf`) returns it and sets the `nat_csrf` (`nat_admin_csrf`) cookie, and signing in renews it. Admins sign out and check their session at `/auth/admin/logout` and `/auth/admin/me`. Cookie and header names and API paths are in `contracts/auth.ts`.
 - **Headers:** `X-Request-Id` (generated if absent, echoed back), `Idempotency-Key` (required on `POST /orders` and `POST /custom-orders`).
 - **Validation:** Zod schemas live in `backend/src/contracts`. The *same* schema validates the form on the client and the request on the server.
 
@@ -322,7 +330,7 @@ Success envelope:
 
 ## 0.10 Environment variable schema
 
-Names, types and meaning only — **no values**. Validated at boot with Zod (`core/config`); the process exits if invalid. `.env.example` is committed; real `.env` files are git-ignored.
+Names, types and meaning only — **no values**. Validated at boot with Zod (`core/config`); the process exits if invalid. `.env.example` is committed; real `.env` files are git-ignored. `ADMIN_NOTIFY_EMAIL` and the storage, upload, revalidation, Sentry and TOTP variables are added to the Zod config with their features.
 
 **API and worker (`backend`)**
 
@@ -330,19 +338,23 @@ Names, types and meaning only — **no values**. Validated at boot with Zod (`co
 |---|---|---|
 | `NODE_ENV` | `development \| test \| production` | runtime mode |
 | `PORT` | number | API listen port |
-| `APP_BASE_URL` | url | public `web` origin (customer emails, OAuth, CORS and Origin allow-list) |
-| `ADMIN_BASE_URL` | url | `admin` app origin (admin email links, CORS and Origin allow-list) |
-| `DATABASE_URL` | url | PostgreSQL connection string |
+| `APP_BASE_URL` | url | public `web` origin (customer emails, OAuth, CORS and Origin allow-list); required in production |
+| `ADMIN_BASE_URL` | url | `admin` app origin (admin email links, CORS and Origin allow-list); required in production |
+| `TRUST_PROXY` | number / `false` / Express preset | which proxies may state the visitor's address (default `loopback`); required in production |
+| `DATABASE_URL` | url | PostgreSQL connection string of the app role (least privilege) |
+| `DATABASE_MIGRATION_URL` | url | owner role, used only by `db:migrate`; the running API and worker never use it |
 | `DATABASE_POOL_MAX` | number | max pool connections (API and worker sized separately) |
-| `SESSION_SECRET` | secret string (≥32 bytes) | signs cookies |
-| `CSRF_SECRET` | secret string | signs CSRF tokens |
-| `SESSION_TTL_CUSTOMER_DAYS` | number | sliding customer session lifetime |
-| `SESSION_IDLE_ADMIN_MINUTES` / `SESSION_ABSOLUTE_ADMIN_HOURS` | number | admin session limits |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | string / secret | Google OAuth client |
-| `GOOGLE_REDIRECT_URI` | url | `{APP_BASE_URL}/api/v1/auth/google/callback` |
-| `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` | string / number / boolean | outbound email server |
+| `SESSION_SECRET` | secret string (≥32 characters) | hashes visitor addresses and encrypts short-lived values (Google steps, queued emails) |
+| `CSRF_SECRET` | secret string (≥32 characters) | signs CSRF tokens |
+| `SESSION_TTL_CUSTOMER_DAYS` | number | sliding customer session lifetime (default 30, at most 90) |
+| `SESSION_IDLE_ADMIN_MINUTES` / `SESSION_ABSOLUTE_ADMIN_HOURS` | number | admin session limits (defaults and maximums 480 / 24) |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | string / secret (optional) | Google OAuth client; Google sign-in is on only when both are set |
+| `GOOGLE_REDIRECT_URI` | url (optional) | default `{APP_BASE_URL}/api/v1/auth/google/callback` |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` | string / number / boolean | outbound email server; the worker needs `SMTP_HOST` in production |
 | `SMTP_USER` / `SMTP_PASS` | string / secret | SMTP credentials |
 | `EMAIL_FROM` | string | sender, e.g. `Not a Thread <orders@...>` |
+| `EMAIL_DEV_MODE` | `file \| console` | outside production without `SMTP_HOST`: where emails go instead (default `file`) |
+| `EMAIL_DEV_DIR` | path | folder for those files (default `.local/emails`) |
 | `ADMIN_NOTIFY_EMAIL` | email | receives new-order, contact and request alerts |
 | `S3_ENDPOINT` / `S3_REGION` | url / string | R2 endpoint (MinIO locally) |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | string / secret | storage credentials |
@@ -357,13 +369,14 @@ Names, types and meaning only — **no values**. Validated at boot with Zod (`co
 
 **Next.js apps (`web` and `admin`)**
 
-`web` uses all of these. `admin` uses only `API_INTERNAL_URL`, the gate variables and the Sentry variables.
+`web` uses all of these except `ADMIN_SKIP_LOGIN`. `admin` uses only `API_INTERNAL_URL`, `ADMIN_SKIP_LOGIN` and the Sentry variables.
 
 | Name | Type | Description |
 |---|---|---|
 | `NEXT_PUBLIC_SITE_URL` | url | canonical site URL (SEO, sitemap) |
 | `ALLOW_INDEXING` | `true \| false` | `web` only. Search engines are blocked unless `true`; set at public launch |
-| `ADMIN_GATE_USER` / `ADMIN_GATE_PASSWORD` | string / secret | `admin` only. Temporary sign-in for the one admin (email or user name, and password) until the backend sign-in exists |
+| `CUSTOMER_SKIP_LOGIN` | `true \| false` | `web` only, default off. Opens the customer pages without signing in, under `npm run dev` only; builds ignore it |
+| `ADMIN_SKIP_LOGIN` | `true \| false` | `admin` only, default off. The same for the admin |
 | `NEXT_PUBLIC_ASSET_BASE_URL` | url | image variant base URL |
 | `API_INTERNAL_URL` | url | Express base URL used by rewrites and server components |
 | `REVALIDATE_SECRET` | secret | must equal API's value |
@@ -386,6 +399,7 @@ Business contact details (WhatsApp, phone, email, social links) are **not** env 
 
 Enforced in each repo by `dependency-cruiser` (and `eslint-plugin-boundaries`). `contracts` means the repo's `src/contracts`, imported as `@nat/contracts/*`. A violation fails the build. Additional rules:
 - Controllers never import repositories. Services never import Express types. Repositories never contain business rules.
+- Table definitions live in `core/db/schema/<module>.schema.ts` (so foreign keys can cross modules); only that module's repository imports its file.
 - Only a module's repository may query that module's tables. Cross-module data needs go through ports. The sole exception is `reporting`, which reads `rpt_*` SQL views that each owning module defines.
 - No `any`, no default exports (except Next.js pages/layouts), no barrel files other than a module's `index.ts`.
 

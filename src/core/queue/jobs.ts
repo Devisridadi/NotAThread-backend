@@ -1,0 +1,27 @@
+/** Every queue and how it retries (ARCHITECTURE.md 2.8). `db:migrate` creates them. */
+
+export const QUEUES = {
+  emailSend: 'email.send',
+  sessionPurge: 'session.purge',
+} as const;
+
+export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
+
+export interface QueueSettings {
+  retryLimit: number;
+  retryDelay: number;
+  expireInSeconds: number;
+  deleteAfterSeconds: number;
+}
+
+const DAY = 24 * 60 * 60;
+
+export const QUEUE_SETTINGS: Record<QueueName, QueueSettings> = {
+  // The queue's own retries only cover a worker that stops mid-job. A failed send is scheduled again
+  // by the handler, following EMAIL_RETRY_DELAYS_SECONDS.
+  'email.send': { retryLimit: 3, retryDelay: 30, expireInSeconds: 120, deleteAfterSeconds: 7 * DAY },
+  'session.purge': { retryLimit: 2, retryDelay: 600, expireInSeconds: 300, deleteAfterSeconds: DAY },
+};
+
+/** Waits before each new try after a failed send: 30 s, 2 min, 10 min, 1 h, 6 h. Then it is failed. */
+export const EMAIL_RETRY_DELAYS_SECONDS: readonly number[] = [30, 120, 600, 3600, 21_600];
