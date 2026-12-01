@@ -1,30 +1,47 @@
-// inventory module: stock levels and movements. Stock changes for orders and adjustments come with orders.
+// inventory module: stock levels, taking and returning stock for orders, and manual changes.
+import type { Router } from 'express';
+import type { Audit } from '../../core/audit/audit';
+import type { Auth } from '../../core/auth/auth';
 import type { Database } from '../../core/db/database';
+import type { CatalogPort } from '../../core/ports/catalog.port';
 import type { InventoryPort } from '../../core/ports/inventory.port';
-import * as repository from './inventory.repository';
+import type { OrdersPort } from '../../core/ports/orders.port';
+import { createInventoryController } from './inventory.controller';
+import { createInventoryPort } from './inventory.port';
+import { inventoryRoutes } from './inventory.routes';
+import { createInventoryService } from './inventory.service';
 
 export interface InventoryDeps {
   database: Database;
+  audit: Audit;
+  auth: Auth;
 }
 
-export function createInventoryModule({ database }: InventoryDeps): { port: InventoryPort } {
-  const port: InventoryPort = {
-    async levels(variantIds) {
-      const rows = await repository.findLevels(database.db, variantIds);
-      return new Map(rows.map((row) => [row.variantId, { quantity: row.quantityOnHand, lowStockThreshold: row.lowStockThreshold }]));
-    },
-    async open(tx, { variantId, quantity, lowStockThreshold, actorUserId }) {
-      await repository.insertItem(tx.db, { variantId, quantityOnHand: quantity, lowStockThreshold });
-      if (quantity > 0) {
-        await repository.insertMovement(tx.db, {
-          variantId,
-          delta: quantity,
-          reason: 'restock',
-          actorUserId,
-          note: 'Opening stock',
-        });
-      }
+export function createInventoryModule(deps: InventoryDeps): {
+  port: InventoryPort;
+  routes(): Router;
+  /** Connects the modules whose facts the stock screen shows. */
+  connect(catalog: CatalogPort, orders: Pick<OrdersPort, 'openQuantities' | 'openOrderCounts'>): void;
+} {
+  const connected: { catalog: CatalogPort | null; orders: Pick<OrdersPort, 'openQuantities' | 'openOrderCounts'> | null } = {
+    catalog: null,
+    orders: null,
+  };
+  const need = <T>(value: T | null): T => {
+    if (!value) throw new Error('The stock screen is not connected to the catalogue and orders.');
+    return value;
+  };
+  const service = createInventoryService(deps, {
+    catalog: () => need(connected.catalog),
+    orders: () => need(connected.orders),
+  });
+  const controller = createInventoryController(deps.auth, service);
+  return {
+    port: createInventoryPort(deps.database),
+    routes: () => inventoryRoutes(controller, deps.auth),
+    connect(catalog, orders) {
+      connected.catalog = catalog;
+      connected.orders = orders;
     },
   };
-  return { port };
 }

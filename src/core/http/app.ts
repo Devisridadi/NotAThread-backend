@@ -18,6 +18,8 @@ interface AppOptions {
   /** Routes that answer without the request limit, such as health checks. */
   open: Router[];
   rateLimit: RequestHandler;
+  /** Routes that take a body that is not JSON (signed uploads). They are limited like the rest. */
+  uploads?: Router[];
   routers: Router[];
 }
 
@@ -117,6 +119,7 @@ export function createApp(options: AppOptions): Express {
   for (const router of options.open) app.use(API_PREFIX, router);
 
   app.use(options.rateLimit);
+  for (const router of options.uploads ?? []) app.use(API_PREFIX, router);
   app.use(jsonOnly);
   app.use(express.json({ limit: BODY_LIMIT }));
 

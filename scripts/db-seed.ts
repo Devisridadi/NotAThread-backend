@@ -2,10 +2,17 @@
 //   npm run db:seed             add the sample data (safe to run again)
 //   npm run db:seed -- --remove take all of it out
 // Names, prices and PIN code charges are placeholders. Admin accounts are not seeded: npm run admin:create.
-import { eq, inArray } from 'drizzle-orm';
+import { readFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { and, eq, inArray, like } from 'drizzle-orm';
 import { loadEnv } from '../src/core/config/env';
 import { createDatabase, pgError, type Db } from '../src/core/db/database';
-import { collections, productVariants, products, subcategories } from '../src/core/db/schema/catalog.schema';
+import { collections, productImages, productVariants, products, subcategories } from '../src/core/db/schema/catalog.schema';
+import { fileAssets } from '../src/core/db/schema/files.schema';
+import { createSealer } from '../src/core/crypto/crypto';
+import { createLocalStorage, type LocalStorage } from '../src/core/storage/local-storage';
+import { encodeImage } from '../src/modules/files/files.images';
 import { inventoryItems } from '../src/core/db/schema/inventory.schema';
 import { promotions, serviceAreas } from '../src/core/db/schema/pricing.schema';
 import { runScript } from './run-script';
@@ -81,13 +88,78 @@ const PRODUCTS: SampleProduct[] = [
   { slug: 'cloud-desk-mat', name: 'Cloud Desk Mat', collection: 'mini-crafts', subcategory: 'mats', type: 'ready_made', variants: [{ colour: 'White', rupees: 1499, stock: 5 }] },
 ];
 
+/** The sample pictures that ship with the web app (cut-outs and one photograph). */
+const SAMPLE_PICTURES = join(dirname(fileURLToPath(import.meta.url)), '../../web/public/images');
+const COLLECTION_PICTURES: Record<string, [file: string, alt: string]> = {
+  wedding: ['collections/wedding-monogram.webp', 'Tufted wedding monogram reading S and S, with a floral border'],
+  'custom-frames': ['collections/frame-jersey-seven.webp', 'Framed tufted jersey with a blue number seven'],
+  'pet-portraits': ['photos/pet-portrait.jpg', 'Tufted portrait of a golden retriever on a plum background'],
+  'mini-crafts': ['collections/mini-panda-holder.webp', 'Tufted panda face holder with a pair of spectacles'],
+  'custom-rugs': ['collections/rug-web-hero.webp', 'Round tufted rug showing a red masked hero in front of a web'],
+};
+const PRODUCT_PICTURES: Record<string, [file: string, alt: string]> = {
+  'biscuit-rug': ['collections/rug-biscuit.webp', 'Biscuit Rug'],
+  'couple-monogram-wedding-piece': ['collections/wedding-monogram.webp', 'Couple Monogram Piece'],
+  'golden-soul-pet-portrait': ['photos/pet-portrait.jpg', 'Golden Soul Pet Portrait'],
+  'panda-spectacle-holder': ['collections/mini-panda-holder.webp', 'Panda Spectacle Holder'],
+  'framed-jersey-tribute': ['collections/frame-jersey-seven.webp', 'Framed Jersey Tribute'],
+  'bow-mirror-frame': ['collections/frame-bow-mirror.webp', 'Bow Mirror Frame'],
+  'game-controller-mats': ['collections/mini-game-pads.webp', 'Game Controller Mats'],
+  'web-hero-round-rug': ['collections/rug-web-hero.webp', 'Web Hero Round Rug'],
+};
+
+/** Stores one sample picture the way an upload would, and returns its file id. Run again, it reuses it. */
+async function pictureFile(db: Db, storage: LocalStorage, file: string, purpose: 'product' | 'collection', alt: string) {
+  const name = file.split('/').pop()!.replace(/\.[a-z]+$/, '');
+  const key = `${purpose === 'product' ? 'products' : 'collections'}/sample-${name}.webp`;
+  const [found] = await db.select({ id: fileAssets.id }).from(fileAssets).where(eq(fileAssets.objectKey, key));
+  if (found) return found.id;
+  const encoded = await encodeImage(await readFile(join(SAMPLE_PICTURES, file)));
+  if (!encoded.ok) throw new Error(`The sample picture ${file} could not be read.`);
+  const base = key.replace(/\.webp$/, '');
+  await storage.write('public', key, encoded.main, 'image/webp');
+  await storage.write('public', `${base}-800.webp`, encoded.medium, 'image/webp');
+  await storage.write('public', `${base}-320.webp`, encoded.thumb, 'image/webp');
+  const [row] = await db
+    .insert(fileAssets)
+    .values({
+      purpose,
+      bucket: 'public',
+      objectKey: key,
+      mimeType: 'image/webp',
+      sizeBytes: encoded.main.length,
+      status: 'ready',
+      width: encoded.width,
+      height: encoded.height,
+      alt,
+      variants: { medium: { key: `${base}-800.webp` }, thumb: { key: `${base}-320.webp` }, transparent: encoded.transparent },
+    })
+    .returning({ id: fileAssets.id });
+  return row!.id;
+}
+
+async function addPictures(db: Db, storage: LocalStorage) {
+  for (const [slug, [file, alt]] of Object.entries(COLLECTION_PICTURES)) {
+    const imageFileId = await pictureFile(db, storage, file, 'collection', alt);
+    await db.update(collections).set({ imageFileId }).where(and(eq(collections.slug, slug), eq(collections.isSample, true)));
+  }
+  for (const [slug, [file, alt]] of Object.entries(PRODUCT_PICTURES)) {
+    const [product] = await db.select({ id: products.id }).from(products).where(and(eq(products.slug, slug), eq(products.isSample, true)));
+    if (!product) continue;
+    const [has] = await db.select({ id: productImages.id }).from(productImages).where(eq(productImages.productId, product.id));
+    if (has) continue;
+    const fileId = await pictureFile(db, storage, file, 'product', alt);
+    await db.insert(productImages).values({ productId: product.id, fileId, alt, sortOrder: 0 });
+  }
+}
+
 const AREAS: [pin: string, city: string, rupees: number, active: boolean][] = [
   ['530001', 'Visakhapatnam', 150, true], ['530002', 'Visakhapatnam', 150, true], ['530003', 'Visakhapatnam', 150, true],
   ['530013', 'Visakhapatnam', 150, true], ['530016', 'Visakhapatnam', 150, true], ['530017', 'Visakhapatnam', 150, true],
   ['530045', 'Visakhapatnam', 200, false], ['531001', 'Anakapalli', 250, true], ['531002', 'Anakapalli', 250, true],
 ];
 
-async function add(db: Db) {
+async function add(db: Db, storage: LocalStorage) {
   for (const [index, item] of COLLECTIONS.entries()) {
     await db
       .insert(collections)
@@ -110,7 +182,9 @@ async function add(db: Db) {
   );
 
   let added = 0;
-  for (const item of PRODUCTS) {
+  // Distinct dates keep the order below: featured pieces are shown oldest first, "Newest" last-first.
+  const started = Date.now() - PRODUCTS.length * 60_000;
+  for (const [position, item] of PRODUCTS.entries()) {
     const collectionId = collectionIds.get(item.collection)!;
     const [product] = await db
       .insert(products)
@@ -129,6 +203,7 @@ async function add(db: Db) {
             ? [{ key: 'names', label: 'Names or initials', type: 'text', required: true }]
             : [],
         isSample: true,
+        createdAt: new Date(started + position * 60_000),
       })
       .onConflictDoNothing()
       .returning({ id: products.id });
@@ -152,6 +227,12 @@ async function add(db: Db) {
     }
   }
 
+  // Also for pieces added by an earlier run, so the order is always the one above.
+  for (const [position, item] of PRODUCTS.entries()) {
+    await db.update(products).set({ createdAt: new Date(started + position * 60_000) }).where(and(eq(products.slug, item.slug), eq(products.isSample, true)));
+  }
+  await addPictures(db, storage);
+
   for (const [pinCode, city, rupees, isActive] of AREAS) {
     await db
       .insert(serviceAreas)
@@ -160,12 +241,15 @@ async function add(db: Db) {
   }
 
   const offers: (typeof promotions.$inferInsert)[] = [
-    { kind: 'first_order', name: 'Sample first order welcome', discountType: 'fixed', fixedPaise: 50_000, minOrderPaise: 300_000, firstOrderOnly: true, usageLimitPerUser: 1, startsAt: new Date('2026-11-01T00:00:00Z'), isSample: true },
-    { kind: 'coupon', code: 'SAMPLE500', name: 'Sample coupon', discountType: 'fixed', fixedPaise: 50_000, minOrderPaise: 500_000, stackable: true, usageLimitPerUser: 1, startsAt: new Date('2026-11-10T00:00:00Z'), isSample: true },
+    { kind: 'first_order', name: 'Sample first order welcome', discountType: 'fixed', fixedPaise: 50_000, minOrderPaise: 300_000, firstOrderOnly: true, usageLimitPerUser: 1, startsAt: new Date('2026-11-01T00:00:00Z'), showOnLanding: true, showOnHome: true, isSample: true },
+    { kind: 'coupon', code: 'SAMPLE500', name: 'Sample coupon', discountType: 'fixed', fixedPaise: 50_000, minOrderPaise: 500_000, stackable: true, usageLimitPerUser: 1, startsAt: new Date('2026-11-10T00:00:00Z'), showOnHome: true, isSample: true },
   ];
   const existing = await db.select({ name: promotions.name }).from(promotions).where(inArray(promotions.name, offers.map((offer) => offer.name)));
   for (const offer of offers.filter((item) => !existing.some((row) => row.name === item.name))) {
     await db.insert(promotions).values(offer);
+  }
+  for (const offer of offers) {
+    await db.update(promotions).set({ showOnLanding: offer.showOnLanding ?? false, showOnHome: offer.showOnHome ?? false }).where(and(eq(promotions.name, offer.name), eq(promotions.isSample, true)));
   }
 
   console.log(
@@ -173,11 +257,16 @@ async function add(db: Db) {
   );
 }
 
-async function remove(db: Db) {
+async function remove(db: Db, storage: LocalStorage) {
   // Variants, pictures and stock go with their product.
   await db.delete(products).where(eq(products.isSample, true));
   await db.delete(subcategories).where(eq(subcategories.isSample, true));
   await db.delete(collections).where(eq(collections.isSample, true));
+  const pictures = await db.select({ id: fileAssets.id, key: fileAssets.objectKey }).from(fileAssets).where(like(fileAssets.objectKey, '%/sample-%'));
+  for (const picture of pictures) {
+    for (const key of [picture.key, picture.key.replace(/\.webp$/, '-800.webp'), picture.key.replace(/\.webp$/, '-320.webp')]) await storage.remove('public', key);
+  }
+  if (pictures.length > 0) await db.delete(fileAssets).where(inArray(fileAssets.id, pictures.map((item) => item.id)));
   await db.delete(promotions).where(eq(promotions.isSample, true));
   await db.delete(serviceAreas).where(eq(serviceAreas.isSample, true));
   console.log('Sample data removed.');
@@ -188,8 +277,9 @@ await runScript(async () => {
   const removing = process.argv.includes('--remove');
   if (env.NODE_ENV === 'production' && !removing) throw new Error('Sample data is not added in production.');
   const database = createDatabase(env.DATABASE_URL, 2, () => undefined);
+  const storage = createLocalStorage(env.STORAGE_LOCAL_DIR, createSealer(env.SESSION_SECRET, 'local-files'));
   try {
-    await database.withTx((tx) => (removing ? remove(tx.db) : add(tx.db)));
+    await database.withTx((tx) => (removing ? remove(tx.db, storage) : add(tx.db, storage)));
   } catch (error) {
     if (pgError(error)?.code === '23503') {
       throw new Error('Some sample rows are used by orders, requests or real records. Nothing was changed.');

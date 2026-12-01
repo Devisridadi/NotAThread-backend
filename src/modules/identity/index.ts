@@ -46,7 +46,7 @@ export function createIdentityModule(deps: IdentityDeps): { port: IdentityPort; 
   const controller = createIdentityController({ auth, accounts, addresses, google: googleSignIn, settings });
 
   return {
-    port: createIdentityPort(accounts, sessions),
+    port: createIdentityPort(accounts, sessions, database),
     routes: (limiters) => identityRoutes(controller, auth, limiters),
   };
 }

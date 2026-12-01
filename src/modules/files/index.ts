@@ -1,17 +1,50 @@
-// files module: picture records and their public addresses. Uploads are added in the next task.
+// files module: picture records, signed uploads, content checks and resizing, public addresses.
+import type { Router } from 'express';
+import type { Audit } from '../../core/audit/audit';
+import type { Auth } from '../../core/auth/auth';
 import type { Database } from '../../core/db/database';
 import { invalid } from '../../core/errors/app-error';
+import type { Logger } from '../../core/logger/logger';
 import type { FilesPort } from '../../core/ports/files.port';
+import type { Limiters } from '../../core/rate-limit/limiters';
+import type { Queue } from '../../core/queue/queue';
+import type { LocalStorage } from '../../core/storage/local-storage';
+import type { Storage } from '../../core/storage/storage';
+import { createFilesController, localFileRoutes } from './files.controller';
 import { toFileRef } from './files.mapper';
 import * as repository from './files.repository';
+import { filesRoutes } from './files.routes';
+import { createFilesService, type FilesService } from './files.service';
 
 export interface FilesDeps {
   database: Database;
+  audit: Audit;
+  auth: Auth;
+  queue: Queue;
+  logger: Logger;
+  storage: Storage;
+  /** Present when files are kept in local folders: the API then serves them itself. */
+  localStorage?: LocalStorage;
   /** Where public pictures are served from (no trailing slash needed). */
   publicBaseUrl: string;
+  maxBytes: number;
 }
 
-export function createFilesModule({ database, publicBaseUrl }: FilesDeps): { port: FilesPort } {
+export interface FilesModule {
+  port: FilesPort;
+  service: FilesService;
+  routes(limiters: Limiters): Router;
+  /** Routes that read the request body as raw bytes: they go before the JSON-only rule. */
+  uploadRoutes(): Router[];
+  readRoutes(): Router[];
+}
+
+export function createFilesModule(deps: FilesDeps): FilesModule {
+  const { database, publicBaseUrl } = deps;
+  const service = createFilesService(deps);
+  const controller = createFilesController(deps.auth, service);
+  const local = deps.localStorage ? localFileRoutes(deps.localStorage, deps.maxBytes) : null;
+
   const port: FilesPort = {
     async refs(ids) {
       const rows = await repository.findReadyPublic(database.db, [...new Set(ids)]);
@@ -27,5 +60,12 @@ export function createFilesModule({ database, publicBaseUrl }: FilesDeps): { por
       }
     },
   };
-  return { port };
+
+  return {
+    port,
+    service,
+    routes: (limiters) => filesRoutes(controller, deps.auth, limiters),
+    uploadRoutes: () => (local ? [local.uploads] : []),
+    readRoutes: () => (local ? [local.reads] : []),
+  };
 }

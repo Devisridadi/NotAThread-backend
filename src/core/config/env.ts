@@ -44,6 +44,20 @@ const schema = z.object({
   WEB_REVALIDATE_URL: url.optional(),
   REVALIDATE_SECRET: secret.optional(),
 
+  /** `local` keeps files in STORAGE_LOCAL_DIR; `r2` uses the S3_* settings. */
+  STORAGE_DRIVER: z.enum(['local', 'r2']).default('local'),
+  STORAGE_LOCAL_DIR: z.string().default('.local/storage'),
+  S3_ENDPOINT: url.optional(),
+  S3_REGION: z.string().default('auto'),
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
+  S3_BUCKET_PUBLIC: z.string().optional(),
+  S3_BUCKET_PRIVATE: z.string().optional(),
+  UPLOAD_MAX_BYTES: positive.max(20 * 1024 * 1024).default(5 * 1024 * 1024),
+
+  /** Where public pictures are served from. Relative means the API's own `/api/v1/assets` path. */
+  PUBLIC_ASSET_BASE_URL: z.string().default('/api/v1/assets'),
+
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error', 'silent']).default('info'),
 });
 
@@ -70,6 +84,11 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
   }
   if (Boolean(present.WEB_REVALIDATE_URL) !== Boolean(present.REVALIDATE_SECRET)) {
     problems.push('WEB_REVALIDATE_URL and REVALIDATE_SECRET: set both, or neither');
+  }
+  if (present.STORAGE_DRIVER === 'r2') {
+    for (const name of ['S3_ENDPOINT', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY', 'S3_BUCKET_PUBLIC', 'S3_BUCKET_PRIVATE'] as const) {
+      if (!present[name]) problems.push(`${name}: required when STORAGE_DRIVER=r2`);
+    }
   }
   if (!parsed.success || problems.length > 0) throw new EnvError(`Invalid settings:\n  ${problems.join('\n  ')}`);
 

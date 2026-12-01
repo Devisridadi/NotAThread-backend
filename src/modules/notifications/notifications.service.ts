@@ -7,11 +7,11 @@ import type { Sealer } from '../../core/crypto/crypto';
 import type { Database } from '../../core/db/database';
 import type { EmailTransport } from '../../core/email/transport';
 import { scrub, type Logger } from '../../core/logger/logger';
-import type { EmailRequest, NotificationsPort } from '../../core/ports/notifications.port';
+import type { EmailContent, NotificationsPort } from '../../core/ports/notifications.port';
 import { EMAIL_RETRY_DELAYS_SECONDS, QUEUES } from '../../core/queue/jobs';
 import type { Queue } from '../../core/queue/queue';
 import * as repository from './notifications.repository';
-import { render, subjectOf } from './notifications.templates';
+import { render, subjectFor } from './notifications.templates';
 
 const KEEP_PAYLOAD_SECONDS = 2 * 24 * 60 * 60;
 
@@ -19,8 +19,6 @@ export interface EmailJob {
   deliveryId: string;
   sealed: string;
 }
-
-type EmailContent = Pick<EmailRequest, 'template' | 'data'>;
 
 interface Deps {
   database: Database;
@@ -34,11 +32,11 @@ export function createNotificationsService({ database, queue, sealer, logger }: 
     const deliveryId = await repository.insertDelivery(tx.db, {
       template: request.template,
       toEmail: request.to,
-      subject: subjectOf[request.template],
+      subject: subjectFor(request),
       relatedEntityType: request.relatedEntityType,
       relatedEntityId: request.relatedEntityId,
     });
-    const content: EmailContent = { template: request.template, data: request.data };
+    const content = { template: request.template, data: request.data } as EmailContent;
     const job: EmailJob = { deliveryId, sealed: sealer.seal(content, KEEP_PAYLOAD_SECONDS) };
     await queue.send(QUEUES.emailSend, job, { tx });
   };
@@ -52,7 +50,7 @@ export function createNotificationsService({ database, queue, sealer, logger }: 
       repository.updateDelivery(database.db, delivery.id, { status: 'failed', lastError });
     const content = sealer.open<EmailContent>(job.sealed);
     if (!content) return give('The queued message could not be read.');
-    if (Date.parse(content.data.expiresAt) <= Date.now()) return give('The link ran out before the email could be sent.');
+    if ('expiresAt' in content.data && Date.parse(content.data.expiresAt) <= Date.now()) return give('The link ran out before the email could be sent.');
 
     const attempts = delivery.attempts + 1;
     try {

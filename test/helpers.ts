@@ -66,7 +66,7 @@ export async function createHarness(overrides: Overrides = {}, settings: Record<
   return harness;
 }
 
-type Method = 'get' | 'post' | 'patch' | 'delete' | 'options';
+type Method = 'get' | 'post' | 'put' | 'patch' | 'delete' | 'options';
 
 interface Cookie {
   value: string;
@@ -142,7 +142,7 @@ export class Browser {
     return response.body.data.csrfToken as string;
   }
 
-  async send(method: 'post' | 'patch' | 'delete', path: string, body?: object) {
+  async send(method: 'post' | 'put' | 'patch' | 'delete', path: string, body?: object) {
     const token = this.cookie(CSRF_COOKIES[this.scope]) ?? (await this.csrf());
     const test = this.raw(method, path)
       .set(CSRF_HEADER, token)
@@ -151,6 +151,7 @@ export class Browser {
   }
 
   post = (path: string, body?: object) => this.send('post', path, body);
+  put = (path: string, body?: object) => this.send('put', path, body);
   patch = (path: string, body?: object) => this.send('patch', path, body);
   delete = (path: string) => this.send('delete', path);
 
@@ -214,4 +215,14 @@ export function fakeGoogle(profile: Partial<GoogleProfile> = {}) {
     },
   };
   return client satisfies GoogleClient;
+}
+
+/** A picture the shop may show: a ready, public file record (the upload itself is tested elsewhere). */
+export async function publicFile(harness: Harness, name = 'rug') {
+  const [row] = await harness.sql<{ id: string }>(
+    `INSERT INTO file_assets (purpose, bucket, object_key, mime_type, size_bytes, status, width, height)
+     VALUES ('product', 'public', $1, 'image/webp', 1000, 'ready', 800, 600) RETURNING id`,
+    [`products/${name}-${Math.random().toString(36).slice(2)}.webp`],
+  );
+  return row!.id;
 }

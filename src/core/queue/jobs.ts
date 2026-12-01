@@ -4,6 +4,8 @@ export const QUEUES = {
   emailSend: 'email.send',
   sessionPurge: 'session.purge',
   siteRevalidate: 'site.revalidate',
+  fileProcess: 'file.process',
+  fileCleanup: 'file.cleanup',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
@@ -22,6 +24,8 @@ export const QUEUE_SETTINGS: Record<QueueName, QueueSettings> = {
   // by the handler, following EMAIL_RETRY_DELAYS_SECONDS.
   'email.send': { retryLimit: 3, retryDelay: 30, expireInSeconds: 120, deleteAfterSeconds: 7 * DAY },
   'session.purge': { retryLimit: 2, retryDelay: 600, expireInSeconds: 300, deleteAfterSeconds: DAY },
+  'file.process': { retryLimit: 3, retryDelay: 20, expireInSeconds: 120, deleteAfterSeconds: DAY },
+  'file.cleanup': { retryLimit: 2, retryDelay: 600, expireInSeconds: 600, deleteAfterSeconds: DAY },
   'site.revalidate': { retryLimit: 5, retryDelay: 30, expireInSeconds: 60, deleteAfterSeconds: DAY },
 };
 

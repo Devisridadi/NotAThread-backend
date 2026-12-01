@@ -1,5 +1,5 @@
 /** The only place that touches the identity tables. No business rules here. */
-import { and, count, desc, eq, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type { Db } from '../../core/db/database';
 import { addresses, passwordResetTokens, sessions, users } from '../../core/db/schema/identity.schema';
 
@@ -12,6 +12,19 @@ export type NewAddressRow = typeof addresses.$inferInsert;
 const one = <T>(rows: T[]): T | null => rows[0] ?? null;
 
 /* Users */
+
+export const findUsersByIds = (db: Db, ids: string[]) =>
+  ids.length === 0 ? Promise.resolve([]) : db.select().from(users).where(inArray(users.id, ids));
+
+/** Customers whose name, email or mobile contains the text. Characters that mean something to LIKE are literal. */
+export const searchUsers = (db: Db, text: string, limit: number) => {
+  const pattern = `%${text.replace(/[\%_]/g, '\$&')}%`;
+  return db
+    .select({ id: users.id })
+    .from(users)
+    .where(or(ilike(users.name, pattern), ilike(users.email, pattern), ilike(users.mobileE164, pattern)))
+    .limit(limit);
+};
 
 export const findUserById = async (db: Db, id: string) => one(await db.select().from(users).where(eq(users.id, id)));
 

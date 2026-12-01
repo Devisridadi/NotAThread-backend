@@ -1,5 +1,5 @@
 /** Database rows to the shapes that cross the API. */
-import type { AdminVariant } from '@nat/contracts/catalog';
+import type { AdminProduct, AdminVariant } from '@nat/contracts/catalog';
 import type { Collection, CustomisationField, FileRef, Product, ProductVariant, Subcategory } from '@nat/contracts/entities';
 import type { StockLevel } from '../../core/ports/inventory.port';
 import type { CollectionRow, ImageRow, ProductRow, SubcategoryRow, VariantRow } from './catalog.repository';
@@ -23,14 +23,23 @@ export const toSubcategory = (row: SubcategoryRow): Subcategory => ({
   isVisible: row.isVisible,
 });
 
-/** Ready-made pieces are available while stock lasts. The rest while the shop takes orders for them. */
-export function isAvailable(product: ProductRow, variant: VariantRow, stock: StockLevel | undefined): boolean {
+/** Everything the mapper needs to describe one product. */
+export interface ProductParts {
+  variants: VariantRow[];
+  images: ImageRow[];
+  levels: Map<string, StockLevel>;
+  files: Map<string, FileRef>;
+}
+
+/** Ready-made pieces are in stock while some is left; the others while the shop takes orders. */
+export function isAvailable(product: ProductRow, variant: VariantRow, level: StockLevel | undefined): boolean {
   if (!variant.isActive) return false;
-  if (product.fulfilmentType === 'ready_made') return (stock?.quantity ?? 0) > 0;
+  if (product.fulfilmentType === 'ready_made') return (level?.quantity ?? 0) > 0;
   return product.acceptingOrders;
 }
 
-export function toVariant(product: ProductRow, row: VariantRow, stock: StockLevel | undefined): ProductVariant {
+function toVariant(product: ProductRow, row: VariantRow, levels: Map<string, StockLevel>): ProductVariant {
+  const level = levels.get(row.id);
   const keepsStock = product.fulfilmentType === 'ready_made';
   return {
     id: row.id,
@@ -40,32 +49,12 @@ export function toVariant(product: ProductRow, row: VariantRow, stock: StockLeve
     design: row.design,
     pricePaise: row.pricePaise,
     comparePricePaise: row.comparePricePaise,
-    inStock: isAvailable(product, row, stock),
-    stockQuantity: keepsStock && product.showStock ? (stock?.quantity ?? 0) : null,
+    inStock: isAvailable(product, row, level),
+    stockQuantity: keepsStock && product.showStock ? (level?.quantity ?? 0) : null,
   };
 }
 
-export const toAdminVariant = (product: ProductRow, row: VariantRow, stock: StockLevel | undefined): AdminVariant => ({
-  id: row.id,
-  sku: row.sku,
-  size: row.size,
-  colour: row.colour,
-  design: row.design,
-  pricePaise: row.pricePaise,
-  comparePricePaise: row.comparePricePaise,
-  isActive: row.isActive,
-  stockQuantity: product.fulfilmentType === 'ready_made' ? (stock?.quantity ?? 0) : null,
-  lowStockThreshold: stock?.lowStockThreshold ?? 0,
-});
-
-export interface ProductParts {
-  variants: VariantRow[];
-  images: ImageRow[];
-  stock: Map<string, StockLevel>;
-  files: Map<string, FileRef>;
-}
-
-export function toImages(rows: ImageRow[], files: Map<string, FileRef>): FileRef[] {
+function toImages(rows: ImageRow[], files: Map<string, FileRef>): FileRef[] {
   return rows.flatMap((row) => {
     const file = files.get(row.fileId);
     return file ? [{ ...file, alt: row.alt }] : [];
@@ -83,12 +72,42 @@ export function toProduct(row: ProductRow, parts: ProductParts): Product {
     fulfilmentType: row.fulfilmentType,
     status: row.status,
     images: toImages(parts.images, parts.files),
-    variants: parts.variants.filter((variant) => variant.isActive).map((variant) => toVariant(row, variant, parts.stock.get(variant.id))),
+    variants: parts.variants.filter((item) => item.isActive).map((item) => toVariant(row, item, parts.levels)),
     leadTimeDays: row.leadTimeDays,
     customisationFields: row.customisationFields as CustomisationField[],
     isFeatured: row.isFeatured,
     ratingAverage: row.ratingAverage,
     ratingCount: row.ratingCount,
     createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export function toAdminProduct(row: ProductRow, parts: ProductParts): AdminProduct {
+  const { variants: _public, ...rest } = toProduct(row, { ...parts, variants: [] });
+  const variants: AdminVariant[] = parts.variants
+    .filter((item) => item.isActive)
+    .map((item) => {
+      const level = parts.levels.get(item.id);
+      return {
+        id: item.id,
+        sku: item.sku,
+        size: item.size,
+        colour: item.colour,
+        design: item.design,
+        pricePaise: item.pricePaise,
+        comparePricePaise: item.comparePricePaise,
+        isActive: item.isActive,
+        stockQuantity: row.fulfilmentType === 'ready_made' ? (level?.quantity ?? 0) : null,
+        lowStockThreshold: level?.lowStockThreshold ?? 0,
+      };
+    });
+  return {
+    ...rest,
+    variants,
+    freeDelivery: row.freeDelivery,
+    showStock: row.showStock,
+    acceptingOrders: row.acceptingOrders,
+    updatedAt: row.updatedAt.toISOString(),
+    isSample: row.isSample,
   };
 }

@@ -30,6 +30,10 @@ export interface Address {
 
 export interface FileRef {
   id: Uuid; url: string; mimeType: string; width: number | null; height: number | null; alt: string | null;
+  /** Smaller copies, when they exist: 320 and 800 pixels wide. */
+  thumbUrl?: string; mediumUrl?: string;
+  /** A piece on a transparent background: shown whole, not cropped. */
+  transparent?: boolean;
 }
 
 export interface Collection {
@@ -59,7 +63,11 @@ export interface Product {
   ratingAverage: number | null; ratingCount: number; createdAt: IsoDateTime;
 }
 
-export interface AppliedPromotion { promotionId: Uuid; code: string | null; discountPaise: Paise }
+export interface AppliedPromotion {
+  promotionId: Uuid; code: string | null; name: string;
+  /** What it reduced: the pieces (discount) or the delivery charge (the amount waived). */
+  target: 'items' | 'delivery'; discountPaise: Paise;
+}
 
 export interface PriceBreakdown {
   subtotalPaise: Paise; discountPaise: Paise; deliveryChargePaise: Paise;
@@ -68,7 +76,7 @@ export interface PriceBreakdown {
 }
 
 export interface OrderItem {
-  id: Uuid; productId: Uuid; variantId: Uuid | null; nameSnapshot: string; variantSnapshot: string | null;
+  id: Uuid; productId: Uuid | null; variantId: Uuid | null; nameSnapshot: string; variantSnapshot: string | null;
   unitPricePaise: Paise; quantity: number; lineTotalPaise: Paise; customisation: Record<string, string> | null;
 }
 

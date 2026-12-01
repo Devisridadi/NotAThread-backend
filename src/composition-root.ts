@@ -12,6 +12,15 @@ import { createLogger, type Logger } from './core/logger/logger';
 import { QUEUES } from './core/queue/jobs';
 import { createQueue } from './core/queue/queue';
 import { createLimiters } from './core/rate-limit/limiters';
+import { createCartModule } from './modules/cart';
+import { createCatalogModule } from './modules/catalog';
+import { createFilesModule } from './modules/files';
+import { createLocalStorage } from './core/storage/local-storage';
+import { createS3Storage } from './core/storage/s3-storage';
+import type { Storage } from './core/storage/storage';
+import { createInventoryModule } from './modules/inventory';
+import { createRevalidateHandler } from './core/queue/revalidate-job';
+import { createPricingModule } from './modules/pricing';
 import { createIdentityModule, type IdentityDeps } from './modules/identity';
 import { createNotificationsModule } from './modules/notifications';
 
@@ -21,6 +30,8 @@ export interface Overrides {
   googleClient?: IdentityDeps['google']['client'];
   /** A stand-in for the email server (tests). */
   emailTransport?: EmailTransport;
+  /** A stand-in for the file store (tests). */
+  storage?: Storage;
   /** How often the worker looks for jobs. */
   pollingIntervalSeconds?: number;
 }
@@ -70,11 +81,43 @@ export function buildServices(env: Env, role: 'api' | 'worker' | 'script', overr
   });
   auth.connect(identity.port);
 
+  const localStorage =
+    env.STORAGE_DRIVER === 'local' ? createLocalStorage(env.STORAGE_LOCAL_DIR, createSealer(env.SESSION_SECRET, 'local-files')) : undefined;
+  const storage: Storage =
+    overrides.storage ??
+    localStorage ??
+    createS3Storage({
+      endpoint: env.S3_ENDPOINT!,
+      region: env.S3_REGION,
+      accessKeyId: env.S3_ACCESS_KEY_ID!,
+      secretAccessKey: env.S3_SECRET_ACCESS_KEY!,
+      buckets: { public: env.S3_BUCKET_PUBLIC!, private: env.S3_BUCKET_PRIVATE! },
+    });
+  const files = createFilesModule({
+    database,
+    audit,
+    auth,
+    queue,
+    logger,
+    storage,
+    localStorage: overrides.storage ? undefined : localStorage,
+    publicBaseUrl: env.PUBLIC_ASSET_BASE_URL,
+    maxBytes: env.UPLOAD_MAX_BYTES,
+  });
+  const inventory = createInventoryModule({ database, audit, auth });
+  const catalog = createCatalogModule({ database, audit, auth, queue, files: files.port, inventory: inventory.port });
+  const cart = createCartModule({ database, auth, catalog: catalog.port });
+  const pricing = createPricingModule({ database, audit, auth, queue });
+  // Until orders exist nobody has placed one; the orders module takes this over.
+  pricing.connect(async () => 0);
+
   return {
     logger,
     database,
     queue,
     identity: identity.port,
+    files: files.service,
+    pricing: pricing.service,
 
     /** The HTTP application, with fresh request limits. */
     app(): Express {
@@ -86,7 +129,8 @@ export function buildServices(env: Env, role: 'api' | 'worker' | 'script', overr
         trustProxy: env.TRUST_PROXY,
         open: [healthRoutes({ database: () => database.ping(), queue: () => queue.ping() })],
         rateLimit: limiters.general,
-        routers: [identity.routes(limiters)],
+        uploads: files.uploadRoutes(),
+        routers: [identity.routes(limiters), files.routes(limiters), ...files.readRoutes(), catalog.routes(), pricing.routes(), inventory.routes(), cart.routes(limiters)],
       });
     },
 
@@ -95,6 +139,13 @@ export function buildServices(env: Env, role: 'api' | 'worker' | 'script', overr
       await notifications.registerJobs(overrides.emailTransport ?? createEmailTransport(env, logger));
       await queue.work(QUEUES.sessionPurge, () => identity.port.purgeExpired());
       await queue.schedule(QUEUES.sessionPurge, '30 21 * * *');
+      await queue.work<{ fileId: string }>(QUEUES.fileProcess, (job) => files.service.process(job.fileId));
+      await queue.work(QUEUES.fileCleanup, async () => void (await files.service.cleanup()));
+      await queue.schedule(QUEUES.fileCleanup, '15 22 * * *');
+      await queue.work(
+        QUEUES.siteRevalidate,
+        createRevalidateHandler({ url: env.WEB_REVALIDATE_URL, secret: env.REVALIDATE_SECRET, logger }),
+      );
     },
 
     async close(): Promise<void> {

@@ -142,13 +142,13 @@ export async function pageProducts(db: Db, filter: ProductFilter, page: number, 
     .leftJoin(subcategories, eq(subcategories.id, products.subcategoryId))
     .where(where);
   const rows = await from.orderBy(sql`${products.updatedAt} desc`).limit(pageSize).offset((page - 1) * pageSize);
-  const [{ total }] = await db
+  const [counted] = await db
     .select({ total: count() })
     .from(products)
     .innerJoin(collections, eq(collections.id, products.collectionId))
     .leftJoin(subcategories, eq(subcategories.id, products.subcategoryId))
     .where(where);
-  return { rows: rows.map((row) => row.product), total: total ?? 0 };
+  return { rows: rows.map((row) => row.product), total: counted?.total ?? 0 };
 }
 
 export const findProductBySlug = async (db: Db, slug: string) =>
@@ -214,3 +214,15 @@ export async function collectionCounts(db: Db) {
     .where(eq(products.status, 'published'))
     .groupBy(products.collectionId);
 }
+
+export const variantsByIds = (db: Db, ids: string[]): Promise<VariantRow[]> =>
+  ids.length === 0 ? Promise.resolve([]) : db.select().from(productVariants).where(inArray(productVariants.id, ids));
+
+export const productsByIds = (db: Db, ids: string[]): Promise<ProductRow[]> =>
+  ids.length === 0 ? Promise.resolve([]) : db.select().from(products).where(inArray(products.id, ids));
+
+export const collectionsByIds = (db: Db, ids: string[]): Promise<CollectionRow[]> =>
+  ids.length === 0 ? Promise.resolve([]) : db.select().from(collections).where(inArray(collections.id, ids));
+
+export const madeToOrderProducts = (db: Db): Promise<ProductRow[]> =>
+  db.select().from(products).where(and(eq(products.fulfilmentType, 'made_to_order'), sql`${products.status} <> 'archived'`)).orderBy(asc(products.name));
