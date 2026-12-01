@@ -56,7 +56,7 @@ export interface Product {
   fulfilmentType: FulfilmentType; status: 'draft' | 'published' | 'archived';
   images: FileRef[]; variants: ProductVariant[]; leadTimeDays: number | null;
   customisationFields: CustomisationField[]; isFeatured: boolean;
-  ratingAverage: number | null; ratingCount: number;
+  ratingAverage: number | null; ratingCount: number; createdAt: IsoDateTime;
 }
 
 export interface AppliedPromotion { promotionId: Uuid; code: string | null; discountPaise: Paise }

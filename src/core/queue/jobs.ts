@@ -3,6 +3,7 @@
 export const QUEUES = {
   emailSend: 'email.send',
   sessionPurge: 'session.purge',
+  siteRevalidate: 'site.revalidate',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
@@ -21,6 +22,7 @@ export const QUEUE_SETTINGS: Record<QueueName, QueueSettings> = {
   // by the handler, following EMAIL_RETRY_DELAYS_SECONDS.
   'email.send': { retryLimit: 3, retryDelay: 30, expireInSeconds: 120, deleteAfterSeconds: 7 * DAY },
   'session.purge': { retryLimit: 2, retryDelay: 600, expireInSeconds: 300, deleteAfterSeconds: DAY },
+  'site.revalidate': { retryLimit: 5, retryDelay: 30, expireInSeconds: 60, deleteAfterSeconds: DAY },
 };
 
 /** Waits before each new try after a failed send: 30 s, 2 min, 10 min, 1 h, 6 h. Then it is failed. */

@@ -40,6 +40,10 @@ const schema = z.object({
   EMAIL_DEV_MODE: z.enum(['file', 'console']).default('file'),
   EMAIL_DEV_DIR: z.string().default('.local/emails'),
 
+  /** Where the API asks `web` to refresh cached pages, and the shared secret for that call. */
+  WEB_REVALIDATE_URL: url.optional(),
+  REVALIDATE_SECRET: secret.optional(),
+
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error', 'silent']).default('info'),
 });
 
@@ -63,6 +67,9 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
   }
   if (Boolean(present.GOOGLE_CLIENT_ID) !== Boolean(present.GOOGLE_CLIENT_SECRET)) {
     problems.push('GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET: set both, or neither');
+  }
+  if (Boolean(present.WEB_REVALIDATE_URL) !== Boolean(present.REVALIDATE_SECRET)) {
+    problems.push('WEB_REVALIDATE_URL and REVALIDATE_SECRET: set both, or neither');
   }
   if (!parsed.success || problems.length > 0) throw new EnvError(`Invalid settings:\n  ${problems.join('\n  ')}`);
 
