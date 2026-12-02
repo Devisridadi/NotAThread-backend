@@ -148,7 +148,7 @@ export function buildServices(env: Env, role: 'api' | 'worker' | 'script', overr
         open: [healthRoutes({ database: () => database.ping(), queue: () => queue.ping() })],
         rateLimit: limiters.general,
         uploads: files.uploadRoutes(),
-        routers: [identity.routes(limiters), files.routes(limiters), ...files.readRoutes(), catalog.routes(), pricing.routes(), inventory.routes(), cart.routes(limiters), orders.routes(limiters)],
+        routers: [identity.routes(limiters), files.routes(limiters), ...files.readRoutes(limiters), catalog.routes(limiters), pricing.routes(limiters), inventory.routes(), cart.routes(limiters), orders.routes(limiters)],
       });
     },
 

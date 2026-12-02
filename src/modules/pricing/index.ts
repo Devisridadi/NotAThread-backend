@@ -4,6 +4,7 @@ import type { Audit } from '../../core/audit/audit';
 import type { Auth } from '../../core/auth/auth';
 import type { Database, Tx } from '../../core/db/database';
 import type { PricingPort } from '../../core/ports/pricing.port';
+import type { Limiters } from '../../core/rate-limit/limiters';
 import type { Queue } from '../../core/queue/queue';
 import { createPricingController } from './pricing.controller';
 import { pricingRoutes } from './pricing.routes';
@@ -19,7 +20,7 @@ export interface PricingModuleDeps {
 export function createPricingModule(deps: PricingModuleDeps): {
   port: PricingPort;
   service: PricingService;
-  routes(): Router;
+  routes(limiters: Limiters): Router;
   /** Connects the orders module, which says how many orders a customer has placed. */
   connect(countOrders: (userId: string, tx?: Tx) => Promise<number>): void;
 } {
@@ -31,7 +32,7 @@ export function createPricingModule(deps: PricingModuleDeps): {
   return {
     port: service.port,
     service,
-    routes: () => pricingRoutes(controller, deps.auth),
+    routes: (limiters) => pricingRoutes(controller, deps.auth, limiters),
     connect(count) {
       countOrders = count;
     },

@@ -340,6 +340,26 @@ export function createOrdersService(deps: OrdersDeps) {
       });
     },
 
+    /** The customer's orders, each complete, from a few queries (for the order list and the home page). */
+    async listDetails(userId: string, page: number, pageSize: number): Promise<{ items: OrderDetail[]; total: number }> {
+      const { rows, total } = await repository.listForUser(database.db, userId, page, pageSize);
+      const ids = rows.map((row) => row.id);
+      const items = await repository.itemsOf(database.db, ids);
+      const history = await repository.historiesOf(database.db, ids);
+      const deliveries = await repository.deliveriesOf(database.db, ids);
+      return {
+        total,
+        items: rows.map((row) =>
+          toOrderDetail(
+            row,
+            items.filter((item) => item.orderId === row.id),
+            history.filter((item) => item.orderId === row.id),
+            deliveries.find((item) => item.orderId === row.id) ?? null,
+          ),
+        ),
+      };
+    },
+
     async list(userId: string, page: number, pageSize: number): Promise<{ items: OrderSummary[]; total: number }> {
       const { rows, total } = await repository.listForUser(database.db, userId, page, pageSize);
       const items = await repository.itemsOf(database.db, rows.map((row) => row.id));

@@ -737,3 +737,37 @@ describe('the admin stock screen', () => {
     expect((await b.browser.post(`/admin/inventory/${variant}/adjust`, { kind: 'received', change: 1, reason: 'Sneaky extra' })).status).toBe(401);
   });
 });
+
+describe('the admin order list in full', () => {
+  it('gives each order complete, in one answer', async () => {
+    const s = await shop(9);
+    const b = await buyer();
+    await addToCart(b.browser, s.variant, 2);
+    const ref = (await place(b)).body.data.ref;
+    await s.owner.post(`/admin/orders/${ref}/notes`, { body: 'A note' });
+    const full = await s.owner.get('/admin/orders?detail=full');
+    expect(full.body.data).toHaveLength(1);
+    expect(full.body.data[0]).toMatchObject({
+      ref, allReadyMade: true, customer: { name: b.details.name }, notes: [{ body: 'A note' }],
+      items: [{ nameSnapshot: 'Plum Coaster', quantity: 2 }], history: [{ to: 'placed' }], delivery: { method: 'own' },
+    });
+    const one = (await s.owner.get(`/admin/orders/${ref}`)).body.data;
+    expect(full.body.data[0]).toEqual(one);
+  });
+});
+
+describe('the customer order list in full', () => {
+  it('gives each of their own orders complete, and no one else', async () => {
+    const s = await shop(9);
+    const a = await buyer();
+    const c = await buyer();
+    for (const one of [a, c]) await addToCart(one.browser, s.variant, 1);
+    const ref = (await place(a)).body.data.ref;
+    await place(c);
+    const full = await a.browser.get('/orders?detail=full');
+    expect(full.body.data).toHaveLength(1);
+    expect(full.body.data[0]).toMatchObject({ ref, history: [{ status: 'placed' }], items: [{ nameSnapshot: 'Plum Coaster' }], canCustomerCancel: true });
+    expect(full.body.data[0]).toEqual((await a.browser.get(`/orders/${ref}`)).body.data);
+    expect(JSON.stringify(full.body.data)).not.toContain('notes');
+  });
+});

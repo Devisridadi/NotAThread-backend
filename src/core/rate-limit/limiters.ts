@@ -9,6 +9,9 @@ const HOUR = 60 * MINUTE;
 
 const address = (req: Request) => ipKeyGenerator(req.ip ?? 'unknown');
 
+/** The shop's public reads: the web server asks for them on behalf of many visitors, so they have their own, wider limit. */
+const PUBLIC_READS = /^\/api\/v1\/(collections|products|offers|service-areas\/check|assets)(\/|$)/;
+
 /** "Who am I?" is asked by the web and admin servers for every private page and prefetched link. */
 const SESSION_CHECKS = new Set([`${API_PREFIX}${apiPaths.auth.me}`, `${API_PREFIX}${apiPaths.adminAuth.me}`]);
 
@@ -56,7 +59,8 @@ const userKey = (_req: Request, res: Response) => (res.locals.principal as { use
  */
 export function createLimiters() {
   return {
-    general: limiter({ windowMs: MINUTE, limit: 300, key: address, except: (req) => SESSION_CHECKS.has(req.path) }),
+    general: limiter({ windowMs: MINUTE, limit: 300, key: address, except: (req) => SESSION_CHECKS.has(req.path) || PUBLIC_READS.test(req.path) }),
+    publicReads: limiter({ windowMs: MINUTE, limit: 3000, key: address }),
     /** Its own, wider limit: one page view can ask about twenty times. */
     sessionCheck: limiter({ windowMs: MINUTE, limit: 6000, key: address }),
     customerLogin: [

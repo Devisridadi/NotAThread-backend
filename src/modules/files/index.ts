@@ -36,7 +36,7 @@ export interface FilesModule {
   routes(limiters: Limiters): Router;
   /** Routes that read the request body as raw bytes: they go before the JSON-only rule. */
   uploadRoutes(): Router[];
-  readRoutes(): Router[];
+  readRoutes(limiters: Limiters): Router[];
 }
 
 export function createFilesModule(deps: FilesDeps): FilesModule {
@@ -66,6 +66,6 @@ export function createFilesModule(deps: FilesDeps): FilesModule {
     service,
     routes: (limiters) => filesRoutes(controller, deps.auth, limiters),
     uploadRoutes: () => (local ? [local.uploads] : []),
-    readRoutes: () => (local ? [local.reads] : []),
+    readRoutes: (limiters) => (local ? [local.reads(limiters.publicReads)] : []),
   };
 }

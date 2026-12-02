@@ -45,6 +45,17 @@ export const itemsOf = (db: Db, orderIds: string[]): Promise<ItemRow[]> =>
 export const historyOf = (db: Db, orderId: string): Promise<HistoryRow[]> =>
   db.select().from(orderStatusHistory).where(eq(orderStatusHistory.orderId, orderId)).orderBy(orderStatusHistory.createdAt, orderStatusHistory.id);
 
+export const historiesOf = (db: Db, orderIds: string[]): Promise<HistoryRow[]> =>
+  orderIds.length === 0
+    ? Promise.resolve([])
+    : db.select().from(orderStatusHistory).where(inArray(orderStatusHistory.orderId, orderIds)).orderBy(orderStatusHistory.createdAt, orderStatusHistory.id);
+
+export const notesOfMany = (db: Db, orderIds: string[]): Promise<NoteRow[]> =>
+  orderIds.length === 0 ? Promise.resolve([]) : db.select().from(orderNotes).where(inArray(orderNotes.orderId, orderIds)).orderBy(desc(orderNotes.createdAt));
+
+export const deliveriesOf = (db: Db, orderIds: string[]): Promise<DeliveryRow[]> =>
+  orderIds.length === 0 ? Promise.resolve([]) : db.select().from(deliveryRecords).where(inArray(deliveryRecords.orderId, orderIds));
+
 export const notesOf = (db: Db, orderId: string): Promise<NoteRow[]> =>
   db.select().from(orderNotes).where(eq(orderNotes.orderId, orderId)).orderBy(desc(orderNotes.createdAt));
 

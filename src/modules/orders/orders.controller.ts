@@ -38,7 +38,7 @@ export function createOrdersController(auth: Auth, orders: OrdersService, admin:
     list: (async (req, res) => {
       const page = wholeNumber(req.query.page, 1, 10_000);
       const pageSize = wholeNumber(req.query.pageSize, 20, 100);
-      const { items, total } = await orders.list(userId(res), page, pageSize);
+      const { items, total } = req.query.detail === 'full' ? await orders.listDetails(userId(res), page, pageSize) : await orders.list(userId(res), page, pageSize);
       res.json({
         data: items,
         meta: { requestId: res.locals.requestId as string, pagination: { page, pageSize, totalItems: total, totalPages: Math.max(1, Math.ceil(total / pageSize)) } },
@@ -51,7 +51,7 @@ export function createOrdersController(auth: Auth, orders: OrdersService, admin:
 
     adminList: (async (req, res) => {
       const query = validate(adminOrderQuerySchema, req.query);
-      const { items, total } = await admin.list(query);
+      const { items, total } = query.detail === 'full' ? await admin.listFull(query) : await admin.list(query);
       res.json({
         data: items,
         meta: { requestId: res.locals.requestId as string, pagination: { page: query.page, pageSize: query.pageSize, totalItems: total, totalPages: Math.max(1, Math.ceil(total / query.pageSize)) } },

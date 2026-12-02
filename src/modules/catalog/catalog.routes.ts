@@ -1,18 +1,19 @@
 import { shopPaths } from '@nat/contracts/paths';
 import { Router } from 'express';
 import type { Auth } from '../../core/auth/auth';
+import type { Limiters } from '../../core/rate-limit/limiters';
 import type { CatalogController } from './catalog.controller';
 
-export function catalogRoutes(controller: CatalogController, auth: Auth): Router {
+export function catalogRoutes(controller: CatalogController, auth: Auth, limiters: Limiters): Router {
   const router = Router();
   const admin = [auth.loadSession('admin'), auth.requirePermission('admin:access')];
   const change = [...admin, auth.requireCsrf('admin')];
   const { admin: a } = shopPaths;
 
-  router.get(shopPaths.collections, controller.collections);
-  router.get(`${shopPaths.collections}/:slug`, controller.collection);
-  router.get(shopPaths.products, controller.products);
-  router.get(`${shopPaths.products}/:slug`, controller.product);
+  router.get(shopPaths.collections, limiters.publicReads, controller.collections);
+  router.get(`${shopPaths.collections}/:slug`, limiters.publicReads, controller.collection);
+  router.get(shopPaths.products, limiters.publicReads, controller.products);
+  router.get(`${shopPaths.products}/:slug`, limiters.publicReads, controller.product);
 
   router.get(a.collections, ...admin, controller.adminCollections);
   router.post(a.collections, ...change, controller.createCollection);

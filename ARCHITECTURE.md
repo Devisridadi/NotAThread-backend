@@ -330,7 +330,7 @@ Success envelope:
 
 ## 0.10 Environment variable schema
 
-Names, types and meaning only — **no values**. Validated at boot with Zod (`core/config`); the process exits if invalid. `.env.example` is committed; real `.env` files are git-ignored. `ADMIN_NOTIFY_EMAIL` and the storage, upload, revalidation, Sentry and TOTP variables are added to the Zod config with their features.
+Names, types and meaning only — **no values**. Validated at boot with Zod (`core/config`); the process exits if invalid. `.env.example` is committed; real `.env` files are git-ignored. The Sentry and TOTP variables and the per-request upload counts are added to the Zod config with their features.
 
 **API and worker (`backend`)**
 
@@ -355,14 +355,16 @@ Names, types and meaning only — **no values**. Validated at boot with Zod (`co
 | `EMAIL_FROM` | string | sender, e.g. `Not a Thread <orders@...>` |
 | `EMAIL_DEV_MODE` | `file \| console` | outside production without `SMTP_HOST`: where emails go instead (default `file`) |
 | `EMAIL_DEV_DIR` | path | folder for those files (default `.local/emails`) |
-| `ADMIN_NOTIFY_EMAIL` | email | receives new-order, contact and request alerts |
-| `S3_ENDPOINT` / `S3_REGION` | url / string | R2 endpoint (MinIO locally) |
-| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | string / secret | storage credentials |
-| `S3_BUCKET_PUBLIC` / `S3_BUCKET_PRIVATE` | string | bucket names |
-| `PUBLIC_ASSET_BASE_URL` | url | CDN/base URL for public images |
-| `UPLOAD_MAX_BYTES` | number | default 5 MB |
-| `UPLOAD_MAX_FILES_REQUEST` / `UPLOAD_MAX_FILES_REVIEW` | number | default 5 / 3 |
-| `WEB_REVALIDATE_URL` / `REVALIDATE_SECRET` | url / secret | API → web cache revalidation call |
+| `ADMIN_NOTIFY_EMAIL` | email (optional) | receives new-order alerts; without it only the customer is emailed |
+| `STORAGE_DRIVER` | `local \| r2` | where pictures are kept (default `local`) |
+| `STORAGE_LOCAL_DIR` | path | folder for `local` storage (default `.local/storage`) |
+| `S3_ENDPOINT` / `S3_REGION` | url / string | R2 endpoint; region `auto` (required with `r2`, except the region) |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | string / secret | storage credentials (required with `r2`) |
+| `S3_BUCKET_PUBLIC` / `S3_BUCKET_PRIVATE` | string | bucket names (required with `r2`) |
+| `PUBLIC_ASSET_BASE_URL` | url or path | where public pictures are served from (default `/api/v1/assets`, the API's own path) |
+| `UPLOAD_MAX_BYTES` | number | largest picture, default 5 MB (D9) |
+| `UPLOAD_MAX_FILES_REQUEST` / `UPLOAD_MAX_FILES_REVIEW` | number | default 5 / 3; added with the custom-order and review work |
+| `WEB_REVALIDATE_URL` / `REVALIDATE_SECRET` | url / secret | API → web cache refresh call; set both or neither |
 | `LOG_LEVEL` | `debug \| info \| warn \| error` | pino level |
 | `SENTRY_DSN` | string (optional) | error reporting |
 | `ENABLE_ADMIN_TOTP` | boolean | P1 feature flag, default false |
@@ -379,7 +381,7 @@ Names, types and meaning only — **no values**. Validated at boot with Zod (`co
 | `ADMIN_SKIP_LOGIN` | `true \| false` | `admin` only, default off. The same for the admin |
 | `NEXT_PUBLIC_ASSET_BASE_URL` | url | image variant base URL |
 | `API_INTERNAL_URL` | url | Express base URL used by rewrites and server components |
-| `REVALIDATE_SECRET` | secret | must equal API's value |
+| `REVALIDATE_SECRET` | secret | must equal API's value; `web` refuses refresh calls without it |
 | `NEXT_PUBLIC_SENTRY_DSN` | string (optional) | browser error reporting |
 | `SENTRY_AUTH_TOKEN` | secret (CI only) | source-map upload |
 

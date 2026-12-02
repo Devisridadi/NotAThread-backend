@@ -27,7 +27,7 @@ export function createFilesController(auth: Auth, files: FilesService) {
 }
 
 /** Routes used only with the local storage: the signed upload and download addresses, and public pictures. */
-export function localFileRoutes(storage: LocalStorage, maxBytes: number): { uploads: Router; reads: Router } {
+export function localFileRoutes(storage: LocalStorage, maxBytes: number): { uploads: Router; reads: (publicLimit: RequestHandler) => Router } {
   const uploads = express.Router();
   uploads.put(
     '/files/local-upload/:token',
@@ -44,14 +44,15 @@ export function localFileRoutes(storage: LocalStorage, maxBytes: number): { uplo
     }) satisfies RequestHandler,
   );
 
-  const reads = express.Router();
-  reads.get('/files/local-download/:token', (async (req, res) => {
-    const found = await storage.openDownload(String(req.params.token ?? ''));
-    if (!found) throw notFound('This address has expired.');
-    res.set({ 'Content-Type': 'image/webp', 'Cache-Control': 'private, no-store' }).send(found.body);
-  }) satisfies RequestHandler);
+  const reads = (publicLimit: RequestHandler) => {
+    const router = express.Router();
+    router.get('/files/local-download/:token', (async (req, res) => {
+      const found = await storage.openDownload(String(req.params.token ?? ''));
+      if (!found) throw notFound('This address has expired.');
+      res.set({ 'Content-Type': 'image/webp', 'Cache-Control': 'private, no-store' }).send(found.body);
+    }) satisfies RequestHandler);
 
-  reads.get('/assets/*key', (async (req, res) => {
+    router.get('/assets/*key', publicLimit, (async (req, res) => {
     const parts = (req.params.key as unknown as string[]) ?? [];
     const key = parts.join('/');
     let body: Buffer | null = null;
@@ -69,5 +70,7 @@ export function localFileRoutes(storage: LocalStorage, maxBytes: number): { uplo
       })
       .send(body);
   }) satisfies RequestHandler);
+    return router;
+  };
   return { uploads, reads };
 }

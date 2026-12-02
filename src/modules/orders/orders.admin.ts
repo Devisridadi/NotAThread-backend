@@ -64,6 +64,39 @@ export function createOrdersAdmin(deps: OrdersDeps, customer: OrdersService) {
       };
     },
 
+    /** The same list, with each order complete, from a handful of queries (for the dashboard and order lists). */
+    async listFull(query: z.output<typeof adminOrderQuerySchema>): Promise<{ items: AdminOrder[]; total: number }> {
+      const userIds = query.q ? await identity.searchPeople(query.q) : [];
+      const { rows, total } = await repository.listForAdmin(
+        database.db,
+        { type: query.type, customer: query.customer, status: query.status, paymentStatus: query.paymentStatus, from: query.from, to: query.to, q: query.q, userIds },
+        query.page,
+        query.pageSize,
+      );
+      const ids = rows.map((row) => row.id);
+      const items = await repository.itemsOf(database.db, ids);
+      const history = await repository.historiesOf(database.db, ids);
+      const notes = await repository.notesOfMany(database.db, ids);
+      const deliveries = await repository.deliveriesOf(database.db, ids);
+      const people = await identity.people(rows.map((row) => row.userId));
+      const variants = await catalog.variants(items.flatMap((item) => (item.variantId ? [item.variantId] : [])));
+      return {
+        total,
+        items: rows.map((row) => {
+          const mine = items.filter((item) => item.orderId === row.id);
+          const person = people.get(row.userId);
+          return toAdminOrder(row, {
+            items: mine,
+            history: history.filter((item) => item.orderId === row.id),
+            notes: notes.filter((item) => item.orderId === row.id),
+            delivery: deliveries.find((item) => item.orderId === row.id) ?? null,
+            customer: { id: row.userId, name: person?.name ?? 'Unknown customer', email: person?.email ?? '', phoneE164: person?.mobileE164 ?? null },
+            allReadyMade: mine.length > 0 && mine.every((item) => variants.find((variant) => variant.variantId === item.variantId)?.fulfilmentType === 'ready_made'),
+          });
+        }),
+      };
+    },
+
     async get(idOrRef: string): Promise<AdminOrder> {
       const row = await repository.findOrder(database.db, repository.byIdOrRef(idOrRef));
       if (!row) throw notFound('That order was not found.');

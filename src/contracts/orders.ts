@@ -106,6 +106,8 @@ export const adminOrderQuerySchema = z.object({
   type: z.enum(['regular', 'custom']).default('regular'),
   paymentStatus: z.enum(['unpaid', 'partially_paid', 'paid', 'partially_refunded', 'refunded']).optional(),
   customer: z.uuid().optional(),
+  /** `full` returns each order as the order screen needs it (items, history, notes), in one answer. */
+  detail: z.enum(['full']).optional(),
   from: z.iso.date().optional(),
   to: z.iso.date().optional(),
   page: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(10_000)).default(1),
