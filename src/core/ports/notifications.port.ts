@@ -28,7 +28,8 @@ export type NoticeTemplate =
   | 'review_received_admin'
   | 'review_moderated'
   | 'enquiry_received'
-  | 'low_stock_admin';
+  | 'low_stock_admin'
+  | 'backup_failed_admin';
 
 export interface NoticeData {
   subject: string;
@@ -54,7 +55,7 @@ export type EmailRequest =
       template: NoticeTemplate;
       to: string;
       data: NoticeData;
-      relatedEntityType: 'order' | 'request' | 'review' | 'enquiry' | 'stock';
+      relatedEntityType: 'order' | 'request' | 'review' | 'enquiry' | 'stock' | 'system';
       relatedEntityId: string;
     }
   | {

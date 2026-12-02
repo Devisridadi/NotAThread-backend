@@ -1,5 +1,5 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve, sep } from 'node:path';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import type { Sealer } from '../crypto/crypto';
 import { assertSafeKey, type Bucket, type SignedUpload, type Storage } from './storage';
 
@@ -67,6 +67,20 @@ export function createLocalStorage(directory: string, sealer: Sealer): LocalStor
     },
     async remove(bucket, key) {
       await rm(pathOf(bucket, key), { force: true });
+    },
+    async list(bucket, prefix) {
+      const base = join(root, bucket);
+      try {
+        const entries = await readdir(base, { recursive: true, withFileTypes: true });
+        return entries
+          .filter((entry) => entry.isFile())
+          .map((entry) => relative(base, join(entry.parentPath, entry.name)).split(sep).join('/'))
+          .filter((key) => key.startsWith(prefix))
+          .sort();
+      } catch (error) {
+        if ((error as { code?: string }).code === 'ENOENT') return [];
+        throw error;
+      }
     },
     async acceptUpload(token, contentType, body) {
       const grant = sealer.open<UploadGrant>(token);

@@ -68,6 +68,17 @@ export function createFilesModule(deps: FilesDeps): FilesModule {
       );
       return new Map(refs);
     },
+    async discardPrivate(tx, ids) {
+      const rows = (await repository.findFiles(tx.db, [...new Set(ids)])).filter((row) => row.bucket === 'private');
+      for (const row of rows) {
+        const variants = row.variants as { medium?: { key: string }; thumb?: { key: string } };
+        for (const key of [row.objectKey, variants.medium?.key, variants.thumb?.key]) {
+          if (key) await deps.storage.remove('private', key);
+        }
+      }
+      await repository.deleteFiles(tx.db, rows.map((row) => row.id));
+      return rows.length;
+    },
     async readPrivate(id) {
       const [row] = await repository.findReadyPrivate(database.db, [id]);
       if (!row) return null;

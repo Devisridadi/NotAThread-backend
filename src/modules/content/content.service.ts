@@ -70,8 +70,8 @@ export function createContentService(deps: ContentDeps) {
   const alerts: AlertsPort = {
     async adminEmail(kind: AlertKind) {
       const current = await settings();
-      // Reviews have no switch: they wait for the admin to be published.
-      if (kind !== 'review' && !current.alerts[kind]) return undefined;
+      // Reviews and system warnings have no switch.
+      if (kind !== 'review' && kind !== 'system' && !current.alerts[kind]) return undefined;
       return current.adminNotifyEmail ?? deps.fallbackNotifyEmail;
     },
   };

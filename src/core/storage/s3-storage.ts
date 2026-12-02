@@ -1,4 +1,4 @@
-import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { assertSafeKey, type Bucket, type Storage } from './storage';
 
@@ -71,6 +71,16 @@ export function createS3Storage(settings: S3Settings): Storage {
     async remove(bucket, key) {
       assertSafeKey(key);
       await client.send(new DeleteObjectCommand({ Bucket: Bucket(bucket), Key: key }));
+    },
+    async list(bucket, prefix) {
+      const keys: string[] = [];
+      let next: string | undefined;
+      do {
+        const page = await client.send(new ListObjectsV2Command({ Bucket: Bucket(bucket), Prefix: prefix, ContinuationToken: next }));
+        for (const item of page.Contents ?? []) if (item.Key) keys.push(item.Key);
+        next = page.IsTruncated ? page.NextContinuationToken : undefined;
+      } while (next);
+      return keys.sort();
     },
   };
 }

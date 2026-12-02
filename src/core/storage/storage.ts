@@ -19,6 +19,8 @@ export interface Storage {
   write(bucket: Bucket, key: string, body: Buffer, contentType: string): Promise<void>;
   /** Removing a file that is not there is not an error. */
   remove(bucket: Bucket, key: string): Promise<void>;
+  /** Every key that starts with the prefix (empty for all). Used by backups. */
+  list(bucket: Bucket, prefix: string): Promise<string[]>;
 }
 
 /** Keys are made by this server; anything else is refused before it reaches a disk or a bucket. */

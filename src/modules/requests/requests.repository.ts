@@ -139,3 +139,30 @@ export const eventsOf = (db: Db, requestIds: string[]): Promise<EventRow[]> =>
   requestIds.length === 0
     ? Promise.resolve([])
     : db.select().from(requestEvents).where(inArray(requestEvents.requestId, requestIds)).orderBy(asc(requestEvents.createdAt), asc(requestEvents.id));
+
+/** Closed requests, unchanged since the cut-off, that still hold photos. */
+export async function oldRequestIdsWithPhotos(db: Db, before: Date): Promise<string[]> {
+  const rows = await db
+    .select({ id: customRequests.id })
+    .from(customRequests)
+    .where(
+      and(
+        inArray(customRequests.status, ['accepted', 'rejected', 'expired', 'withdrawn']),
+        lt(customRequests.updatedAt, before),
+        or(
+          sql`exists (select 1 from ${requestAttachments} where ${requestAttachments.requestId} = ${customRequests.id})`,
+          sql`exists (select 1 from ${requestMessages} where ${requestMessages.requestId} = ${customRequests.id} and cardinality(${requestMessages.attachmentFileIds}) > 0)`,
+        ),
+      ),
+    )
+    .limit(200);
+  return rows.map((row) => row.id);
+}
+
+/** Takes every photo off a request and answers which files they were. */
+export async function detachPhotos(db: Db, requestId: string): Promise<string[]> {
+  const attached = await db.delete(requestAttachments).where(eq(requestAttachments.requestId, requestId)).returning({ fileId: requestAttachments.fileId });
+  const messages = await db.select().from(requestMessages).where(eq(requestMessages.requestId, requestId));
+  await db.update(requestMessages).set({ attachmentFileIds: [] }).where(eq(requestMessages.requestId, requestId));
+  return [...new Set([...attached.map((row) => row.fileId), ...messages.flatMap((row) => row.attachmentFileIds)])];
+}

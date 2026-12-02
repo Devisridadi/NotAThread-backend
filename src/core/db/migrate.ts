@@ -23,6 +23,10 @@ function grants(role: string): string[] {
     `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA ${QUEUE_SCHEMA} TO ${role}`,
     `GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA ${QUEUE_SCHEMA} TO ${role}`,
     `GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA ${QUEUE_SCHEMA} TO ${role}`,
+    // The nightly backup reads the record of applied migrations too.
+    `GRANT USAGE ON SCHEMA drizzle TO ${role}`,
+    `GRANT SELECT ON ALL TABLES IN SCHEMA drizzle TO ${role}`,
+    `GRANT SELECT ON ALL SEQUENCES IN SCHEMA drizzle TO ${role}`,
   ];
 }
 

@@ -67,6 +67,7 @@
 - **International orders (3 December 2026, replaces the local-only rules in this document):** customers order from any country. Addresses carry `countryCode`; state and postal code are required only in India. Phone numbers are E.164 (ten digits alone mean India). Indian PIN codes in `service_areas` keep their fixed charge; every other address is placed with delivery rule `to_be_quoted`, and the admin adds the charge on the order. There is no Cash on Delivery: a regular order is confirmed only once paid in full, a custom order after an advance. Customers pay the shop directly (instructions are an admin setting) and the admin records it. An online gateway is not built yet. Prices stay in INR.
 - **TanStack Query and React Hook Form are not added yet.** The account screens read data in server components and send changes through a small API client (`shared/lib/api-client.ts`), checked with the contracts Zod schemas. Add the two libraries when lists and polling are connected.
 - **Tasks 13 to 18 (3 December 2026):** pages that must stay fresh poll with small components (notifications every 45 s, open orders and requests every 60 s); TanStack Query was not needed. Added tables `request_events`, the column `email_deliveries.sealed_payload` and the report views `rpt_refunds_daily`, `rpt_sales_orders`, `rpt_attention`, `rpt_customer_totals` and `rpt_audit_log`. Decisions are in `OTHER_FEATURES_PROGRESS.md`.
+- **Launch work (3 December 2026):** the worker runs `db.backup` nightly with the app role (30 daily, 12 monthly copies in the private bucket; `db:restore` into an empty database only; `backend/docs/backups.md`) and `data.retention` (contact messages and closed requests' photos removed after 2 years). Accounts are closed on request by an owner-role script, not from the website. Policy: orders and payments are kept 8 years; returns only for damaged, faulty or wrong pieces within 7 days; advance and balance are as written in each quotation. The backend deploys from its `Dockerfile`.
 - Tests: Vitest and Supertest against a local PostgreSQL test database (no Docker, so no Testcontainers yet). ESLint (with `jsx-a11y` and `boundaries`) is not set up; `dependency-cruiser` checks boundaries.
 
 ## 0.3 Repository layout
@@ -367,6 +368,8 @@ Names, types and meaning only — **no values**. Validated at boot with Zod (`co
 | `UPLOAD_MAX_BYTES` | number | largest picture, default 5 MB (D9) |
 | `UPLOAD_MAX_FILES_REQUEST` / `UPLOAD_MAX_FILES_REVIEW` | not used | the limits of 5 and 3 photos (D9) are fixed in the contracts |
 | `WEB_REVALIDATE_URL` / `REVALIDATE_SECRET` | url / secret | API → web cache refresh call; set both or neither |
+| `BACKUP_ENABLED` | `true \| false` | the worker's nightly database backup (default `true`) |
+| `PG_BIN_DIR` | path (optional) | folder of `pg_dump` / `pg_restore` 17 when not on the PATH |
 | `LOG_LEVEL` | `debug \| info \| warn \| error` | pino level |
 | `SENTRY_DSN` | string (optional) | error reporting |
 | `ENABLE_ADMIN_TOTP` | boolean | P1 feature flag, default false |

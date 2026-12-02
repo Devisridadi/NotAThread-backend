@@ -13,6 +13,8 @@ export interface FilesPort {
    * reader may see them.
    */
   privateRefs(ids: string[]): Promise<Map<string, FileRef>>;
+  /** Removes private pictures for good, from the store and the records. For the retention clean-up. */
+  discardPrivate(tx: Tx, ids: string[]): Promise<number>;
   /** The bytes of a ready private picture, or null. The caller decides who may see it. */
   readPrivate(id: string): Promise<{ body: Buffer; mimeType: string } | null>;
 }

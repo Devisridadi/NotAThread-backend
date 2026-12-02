@@ -1,6 +1,7 @@
 /** The only file that sees every module. Modules are created and wired here. */
 import type { Express } from 'express';
 import { createAudit } from './core/audit/audit';
+import { backupToStorage } from './core/backup/backup';
 import { createAuth } from './core/auth/auth';
 import type { Env } from './core/config/env';
 import { createSealer } from './core/crypto/crypto';
@@ -8,7 +9,7 @@ import { createDatabase } from './core/db/database';
 import { createEmailTransport, type EmailTransport } from './core/email/transport';
 import { healthRoutes } from './core/health/health.routes';
 import { createApp } from './core/http/app';
-import { createLogger, type Logger } from './core/logger/logger';
+import { createLogger, describeError, type Logger } from './core/logger/logger';
 import { QUEUES } from './core/queue/jobs';
 import { createQueue } from './core/queue/queue';
 import { createLimiters } from './core/rate-limit/limiters';
@@ -32,6 +33,9 @@ import { createPaymentsModule } from './modules/payments';
 import type { AlertsPort } from './core/ports/alerts.port';
 import { createIdentityModule, type IdentityDeps } from './modules/identity';
 import { createNotificationsModule } from './modules/notifications';
+
+/** How long contact messages and the photos of closed requests are kept (privacy policy). */
+const RETENTION_YEARS = 2;
 
 export interface Overrides {
   logger?: Logger;
@@ -212,7 +216,43 @@ export function buildServices(env: Env, role: 'api' | 'worker' | 'script', overr
     return true;
   }
 
+  /** The nightly database copy. A failure is told to the shop by email, then tried again. */
+  async function backUp(now?: Date) {
+    try {
+      const result = await backupToStorage({ databaseUrl: env.DATABASE_URL, storage, binDir: env.PG_BIN_DIR, now });
+      logger.info({ key: result.key, bytes: result.bytes, removed: result.removed }, 'the database was backed up');
+      return result;
+    } catch (error) {
+      logger.error({ error: describeError(error) }, 'the database backup failed');
+      const to = await alerts.adminEmail('system');
+      if (to) {
+        await database.withTx((tx) =>
+          notifications.port.queueEmail(tx, {
+            template: 'backup_failed_admin',
+            to,
+            data: { subject: 'The database backup failed', lines: ['Last night’s backup did not finish. It is tried again twice.', 'If this email repeats, check the worker log and docs/backups.md.'] },
+            relatedEntityType: 'system',
+            relatedEntityId: 'backup',
+          }),
+        );
+      }
+      throw error;
+    }
+  }
+
+  /** What the privacy policy says about keeping contact messages and request photos. */
+  async function applyRetention(now = new Date()) {
+    const before = new Date(now);
+    before.setUTCFullYear(before.getUTCFullYear() - RETENTION_YEARS);
+    const result = { enquiries: await content.purgeOldEnquiries(before), photos: await requests.purgeOldPhotos(before) };
+    logger.info(result, 'old records were removed');
+    return result;
+  }
+
   return {
+    backUp,
+    applyRetention,
+    storage,
     sendStockDigest,
     generateReceipt: orders.generateReceipt,
     logger,
@@ -252,6 +292,13 @@ export function buildServices(env: Env, role: 'api' | 'worker' | 'script', overr
       await queue.work(QUEUES.stockDigest, async () => void (await sendStockDigest()));
       // 8 in the morning in India.
       await queue.schedule(QUEUES.stockDigest, '30 2 * * *');
+      await queue.work(QUEUES.retention, async () => void (await applyRetention()));
+      await queue.schedule(QUEUES.retention, '0 21 * * *');
+      if (env.BACKUP_ENABLED) {
+        await queue.work(QUEUES.backup, async () => void (await backUp()));
+        // 2 in the morning in India.
+        await queue.schedule(QUEUES.backup, '30 20 * * *');
+      }
       await queue.work(
         QUEUES.siteRevalidate,
         createRevalidateHandler({ url: env.WEB_REVALIDATE_URL, secret: env.REVALIDATE_SECRET, logger }),

@@ -62,9 +62,14 @@ src/
 test/               Vitest and Supertest
 ```
 
-## Deploying (not done yet)
+## Backups, privacy requests and going live
 
-Run `db:migrate` with `DATABASE_MIGRATION_URL` set to the owner role, after creating the app role named
-in `DATABASE_URL`. Then start two processes: `npm start` (API) and `npm run start:worker`. Required
-settings are in ARCHITECTURE.md 0.10. The migration role needs permission to create the `citext` and
-`pg_trgm` extensions.
+| Command | What it does |
+|---|---|
+| `npm run db:backup` | back up now (the worker also does it nightly) |
+| `npm run db:restore -- --from latest` | restore into an empty database (`RESTORE_DATABASE_URL`) |
+| `npm run db:drill` | prove a backup restores |
+| `npm run customer:close -- --email ... --reason ...` | close a customer account on request |
+| `npm run launch:check` | what still blocks a public launch |
+
+See `docs/backups.md`, `docs/privacy-requests.md` and `docs/launch.md`. Nothing is deployed yet.

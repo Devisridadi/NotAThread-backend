@@ -1,5 +1,5 @@
 /** The only place that touches the content blocks and contact enquiries. Settings go through core. */
-import { asc, count, desc, eq, inArray } from 'drizzle-orm';
+import { asc, count, desc, eq, inArray, lt } from 'drizzle-orm';
 import type { Db } from '../../core/db/database';
 import { contactEnquiries, contentBlocks, enquiryNotes } from '../../core/db/schema/content.schema';
 
@@ -40,3 +40,7 @@ export async function insertNote(db: Db, values: typeof enquiryNotes.$inferInser
   const [row] = await db.insert(enquiryNotes).values(values).returning();
   return row!;
 }
+
+/** Notes go with their enquiry. */
+export const deleteEnquiriesBefore = async (db: Db, before: Date): Promise<number> =>
+  (await db.delete(contactEnquiries).where(lt(contactEnquiries.createdAt, before)).returning({ id: contactEnquiries.id })).length;

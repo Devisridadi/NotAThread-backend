@@ -24,7 +24,12 @@
     "admin:create": "tsx --env-file-if-exists=.env scripts/admin-create.ts",
     "test": "node scripts/test.mjs",
     "typecheck": "tsc -p tsconfig.json",
-    "lint:boundaries": "depcruise src scripts --config dependency-cruiser.cjs"
+    "lint:boundaries": "depcruise src scripts --config dependency-cruiser.cjs",
+    "db:backup": "tsx --env-file-if-exists=.env scripts/backup.ts",
+    "db:restore": "tsx --env-file-if-exists=.env scripts/restore.ts",
+    "db:drill": "tsx --env-file-if-exists=.env scripts/backup-drill.ts",
+    "launch:check": "tsx --env-file-if-exists=.env scripts/launch-check.ts",
+    "customer:close": "tsx --env-file-if-exists=.env scripts/customer-close.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1183.0",
