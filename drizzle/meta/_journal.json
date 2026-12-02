@@ -22,6 +22,27 @@
       "when": 1796020938831,
       "tag": "0002_rules_and_views",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796234760073,
+      "tag": "0003_request_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796236206705,
+      "tag": "0004_email_payload",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796237134082,
+      "tag": "0005_report_views",
+      "breakpoints": true
     }
   ]
 }

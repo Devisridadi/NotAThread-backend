@@ -8,6 +8,8 @@ import type { IdentityPort } from '../../core/ports/identity.port';
 import type { NotificationsPort } from '../../core/ports/notifications.port';
 import type { Limiters } from '../../core/rate-limit/limiters';
 import { createAddressService } from './identity.addresses';
+import { createCustomerAdmin } from './identity.customers';
+import { customersController } from './identity.customers.controller';
 import { createIdentityController } from './identity.controller';
 import { createGoogleClient } from './identity.google-client';
 import { createGoogleService } from './identity.google-service';
@@ -47,6 +49,6 @@ export function createIdentityModule(deps: IdentityDeps): { port: IdentityPort; 
 
   return {
     port: createIdentityPort(accounts, sessions, database),
-    routes: (limiters) => identityRoutes(controller, auth, limiters),
+    routes: (limiters) => identityRoutes(controller, auth, limiters, customersController(auth, createCustomerAdmin({ database, audit, accounts }))),
   };
 }

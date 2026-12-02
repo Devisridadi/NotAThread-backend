@@ -6,6 +6,9 @@ export const QUEUES = {
   siteRevalidate: 'site.revalidate',
   fileProcess: 'file.process',
   fileCleanup: 'file.cleanup',
+  quotationExpire: 'quotation.expire',
+  receipt: 'receipt.generate',
+  stockDigest: 'stock.low-digest',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
@@ -26,6 +29,9 @@ export const QUEUE_SETTINGS: Record<QueueName, QueueSettings> = {
   'session.purge': { retryLimit: 2, retryDelay: 600, expireInSeconds: 300, deleteAfterSeconds: DAY },
   'file.process': { retryLimit: 3, retryDelay: 20, expireInSeconds: 120, deleteAfterSeconds: DAY },
   'file.cleanup': { retryLimit: 2, retryDelay: 600, expireInSeconds: 600, deleteAfterSeconds: DAY },
+  'quotation.expire': { retryLimit: 2, retryDelay: 600, expireInSeconds: 600, deleteAfterSeconds: DAY },
+  'receipt.generate': { retryLimit: 3, retryDelay: 30, expireInSeconds: 120, deleteAfterSeconds: DAY },
+  'stock.low-digest': { retryLimit: 2, retryDelay: 600, expireInSeconds: 300, deleteAfterSeconds: DAY },
   'site.revalidate': { retryLimit: 5, retryDelay: 30, expireInSeconds: 60, deleteAfterSeconds: DAY },
 };
 

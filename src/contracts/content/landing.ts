@@ -100,6 +100,11 @@ export interface CraftFrame {
 }
 
 export interface StoryContent {
+  /** The two lines of the tall heading. */
+  headline: [string, string];
+  portrait: { src: string; alt: string };
+  /** The photographs that spin past; the first six end in a captioned grid. */
+  pictures: { src: string; title: string }[];
   eyebrow: string;
   title: string;
   paragraphs: string[];

@@ -1,5 +1,5 @@
 /** The only place that touches the identity tables. No business rules here. */
-import { and, count, desc, eq, ilike, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, inArray, isNull, lt, max, ne, or, sql } from 'drizzle-orm';
 import type { Db } from '../../core/db/database';
 import { addresses, passwordResetTokens, sessions, users } from '../../core/db/schema/identity.schema';
 
@@ -25,6 +25,27 @@ export const searchUsers = (db: Db, text: string, limit: number) => {
     .where(or(ilike(users.name, pattern), ilike(users.email, pattern), ilike(users.mobileE164, pattern)))
     .limit(limit);
 };
+
+export async function pageCustomers(db: Db, text: string | undefined, page: number, pageSize: number) {
+  const pattern = text ? `%${text.replace(/[\\%_]/g, '\\$&')}%` : null;
+  const where = and(
+    eq(users.role, 'customer'),
+    pattern ? or(ilike(users.name, pattern), ilike(users.email, pattern), ilike(users.mobileE164, pattern)) : undefined,
+  );
+  const rows = await db.select().from(users).where(where).orderBy(desc(users.createdAt), desc(users.id)).limit(pageSize).offset((page - 1) * pageSize);
+  const [counted] = await db.select({ total: count() }).from(users).where(where);
+  return { rows, total: counted?.total ?? 0 };
+}
+
+export const addressesOf = (db: Db, userIds: string[]) =>
+  userIds.length === 0 ? Promise.resolve([]) : db.select().from(addresses).where(inArray(addresses.userId, userIds)).orderBy(desc(addresses.isDefault), addresses.createdAt);
+
+/** When each of these people was last active. */
+export async function lastSeen(db: Db, userIds: string[]): Promise<Map<string, Date>> {
+  if (userIds.length === 0) return new Map();
+  const rows = await db.select({ userId: sessions.userId, at: max(sessions.lastSeenAt) }).from(sessions).where(inArray(sessions.userId, userIds)).groupBy(sessions.userId);
+  return new Map(rows.flatMap((row) => (row.at ? [[row.userId, row.at] as const] : [])));
+}
 
 export const findUserById = async (db: Db, id: string) => one(await db.select().from(users).where(eq(users.id, id)));
 

@@ -119,3 +119,22 @@ export const requestNotes = pgTable(
   },
   (t) => [index('request_notes_request_idx').on(t.requestId), index('request_notes_author_idx').on(t.authorUserId)],
 );
+
+/** What happened to a request, for the history on the admin screen. Only ever added to. */
+export const requestEvents = pgTable(
+  'request_events',
+  {
+    id: id(),
+    requestId: uuid('request_id').notNull().references(() => customRequests.id),
+    actorUserId: uuid('actor_user_id').references(() => users.id), // xmod
+    actorRole: text('actor_role', { enum: ['customer', 'admin', 'system'] }).notNull(),
+    title: text('title').notNull(),
+    detail: text('detail'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('request_events_request_idx').on(t.requestId, t.createdAt),
+    index('request_events_actor_idx').on(t.actorUserId),
+    check('request_events_role_check', sql`${t.actorRole} in ('customer', 'admin', 'system')`),
+  ],
+);

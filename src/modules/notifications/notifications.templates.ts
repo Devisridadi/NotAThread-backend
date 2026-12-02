@@ -1,11 +1,11 @@
 /** The words of each email. Values are escaped; nothing private beyond what the reader needs. */
-import type { EmailContent, EmailRequest } from '../../core/ports/notifications.port';
+import type { EmailContent, EmailRequest, NoticeData, NoticeTemplate } from '../../core/ports/notifications.port';
 
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escape = (value: string) => value.replace(/[&<>"']/g, (character) => ESCAPES[character]!);
 const rupees = (paise: number) => `Rs. ${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-export const subjectOf: Record<EmailRequest['template'], string> = {
+export const subjectOf: Record<Exclude<EmailRequest['template'], NoticeTemplate>, string> = {
   password_reset: 'Reset your Not a Thread password',
   order_placed: 'We have received your order',
   order_received_admin: 'New order received',
@@ -14,7 +14,9 @@ export const subjectOf: Record<EmailRequest['template'], string> = {
 
 /** The subject, which may name the order. */
 export function subjectFor(request: EmailContent): string {
-  return 'ref' in request.data ? `${subjectOf[request.template]}: ${request.data.ref}` : subjectOf[request.template];
+  if ('lines' in request.data) return request.data.subject;
+  const subject = subjectOf[request.template as keyof typeof subjectOf];
+  return 'ref' in request.data ? `${subject}: ${request.data.ref}` : subject;
 }
 
 function orderLines(data: { items: { name: string; quantity: number; lineTotalPaise: number }[]; totalPaise: number }) {
@@ -25,11 +27,32 @@ function orderLines(data: { items: { name: string; quantity: number; lineTotalPa
   return { text: `${text}\nTotal to pay on delivery: ${rupees(data.totalPaise)}`, html: `<ul>${html}</ul><p><strong>Total to pay on delivery: ${escape(rupees(data.totalPaise))}</strong></p>` };
 }
 
+/** A heading, a few lines and one link. */
+function notice(data: NoticeData): { subject: string; text: string; html: string } {
+  const text = [
+    ...(data.name ? [`Hello ${data.name},`] : []),
+    ...data.lines,
+    ...(data.linkUrl ? [`${data.linkLabel ?? 'Open it'}: ${data.linkUrl}`] : []),
+    'Not a Thread',
+  ].join('\n\n');
+  return {
+    subject: data.subject,
+    text,
+    html:
+      (data.name ? `<p>Hello ${escape(data.name)},</p>` : '') +
+      data.lines.map((line) => `<p>${escape(line)}</p>`).join('') +
+      (data.linkUrl ? `<p><a href="${escape(data.linkUrl)}">${escape(data.linkLabel ?? 'Open it')}</a></p>` : '') +
+      '<p>Not a Thread</p>',
+  };
+}
+
 export function render(request: EmailContent): { subject: string; text: string; html: string } {
+  if ('lines' in request.data) return notice(request.data);
   const subject = subjectFor(request);
-  switch (request.template) {
+  const named = request as Exclude<EmailContent, { template: NoticeTemplate }>;
+  switch (named.template) {
     case 'password_reset': {
-      const { name, resetUrl } = request.data;
+      const { name, resetUrl } = named.data;
       const intro = 'Use this link to choose a new password. It works once and ends 30 minutes after you asked for it.';
       const outro = 'If you did not ask for this, you can ignore this email. Your password stays the same.';
       return {
@@ -41,8 +64,8 @@ export function render(request: EmailContent): { subject: string; text: string; 
       };
     }
     case 'order_placed': {
-      const { name, ref, deliverTo, orderUrl } = request.data;
-      const lines = orderLines(request.data);
+      const { name, ref, deliverTo, orderUrl } = named.data;
+      const lines = orderLines(named.data);
       return {
         subject,
         text: `Hello ${name},\n\nThank you. We have received order ${ref}.\n\n${lines.text}\n\nDelivery to: ${deliverTo}\nYou pay in cash when it arrives.\n\nSee your order: ${orderUrl}\n\nNot a Thread`,
@@ -53,8 +76,8 @@ export function render(request: EmailContent): { subject: string; text: string; 
       };
     }
     case 'order_received_admin': {
-      const { ref, customerName, deliverTo, orderUrl } = request.data;
-      const lines = orderLines(request.data);
+      const { ref, customerName, deliverTo, orderUrl } = named.data;
+      const lines = orderLines(named.data);
       return {
         subject,
         text: `New order ${ref} from ${customerName}.\n\n${lines.text}\n\nDelivery to: ${deliverTo}\n\nOpen it: ${orderUrl}`,
@@ -64,7 +87,7 @@ export function render(request: EmailContent): { subject: string; text: string; 
       };
     }
     case 'order_cancelled': {
-      const { name, ref, reason, orderUrl } = request.data;
+      const { name, ref, reason, orderUrl } = named.data;
       const why = reason ? `\n\nReason: ${reason}` : '';
       return {
         subject,

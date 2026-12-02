@@ -205,13 +205,15 @@ export function createPricingService(deps: PricingDeps) {
     port,
 
     /** Offers an admin chose to show on the landing or customer home page, that are on now. */
-    async offers(placement: 'landing' | 'home'): Promise<Offer[]> {
+    async offers(placement: 'landing' | 'home', ids?: string[]): Promise<Offer[]> {
       const now = new Date();
+      const order = (id: string) => ids?.indexOf(id) ?? 0;
       return (await repository.listPromotions(database.db))
+        .sort((a, b) => order(a.id) - order(b.id))
         .filter(
           (row) =>
             row.isActive &&
-            (placement === 'landing' ? row.showOnLanding : row.showOnHome) &&
+            (ids?.length ? ids.includes(row.id) : placement === 'landing' ? row.showOnLanding : row.showOnHome) &&
             row.startsAt <= now &&
             (!row.endsAt || row.endsAt > now),
         )

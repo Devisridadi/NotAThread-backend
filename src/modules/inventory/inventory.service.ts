@@ -33,13 +33,42 @@ const DEFAULT_NOTE: Record<StockMoveKind, string> = {
 
 interface Links {
   catalog: () => CatalogPort;
-  orders: () => Pick<OrdersPort, 'openQuantities' | 'openOrderCounts'>;
+  orders: () => Pick<OrdersPort, 'openQuantities' | 'openOrderCounts' | 'refsByItem'>;
 }
 
 export type InventoryService = ReturnType<typeof createInventoryService>;
 
 export function createInventoryService({ database, audit }: { database: Database; audit: Audit }, links: Links) {
+  /** Stock changes with the piece and the order they belong to. */
+  async function describe(moves: repository.MovementRow[]): Promise<StockMove[]> {
+    const [variants, refs] = await Promise.all([
+      links.catalog().variants([...new Set(moves.map((move) => move.variantId))]),
+      links.orders().refsByItem(moves.flatMap((move) => (move.orderItemId ? [move.orderItemId] : []))),
+    ]);
+    return moves.map((move) => {
+      const variant = variants.find((item) => item.variantId === move.variantId);
+      const orderRef = (move.orderItemId ? refs.get(move.orderItemId) : null) ?? null;
+      const reason = move.note ?? DEFAULT_NOTE[KIND[move.reason]];
+      return {
+        id: move.id,
+        at: move.createdAt.toISOString(),
+        sku: variant?.sku ?? '—',
+        productName: variant?.name ?? 'A removed piece',
+        change: move.delta,
+        kind: KIND[move.reason],
+        reason: orderRef ? `${reason} (${orderRef})` : reason,
+        orderRef,
+      };
+    });
+  }
+
   return {
+    async movements(variantId: string | undefined, page: number, pageSize: number) {
+      if (variantId && !UUID.test(variantId)) throw notFound('That stock record was not found.');
+      const { rows, total } = await repository.pageMovements(database.db, variantId, page, pageSize);
+      return { items: await describe(rows), total };
+    },
+
     async overview(): Promise<StockOverview> {
       const items = await repository.listItems(database.db);
       const [variants, moves, open, madeToOrder] = await Promise.all([
@@ -64,17 +93,7 @@ export function createInventoryService({ database, audit }: { database: Database
           },
         ];
       });
-      const skuOf = new Map<string, string>();
-      const moveVariants = await links.catalog().variants([...new Set(moves.map((move) => move.variantId))]);
-      for (const variant of moveVariants) skuOf.set(variant.variantId, variant.sku);
-      const history: StockMove[] = moves.map((move) => ({
-        id: move.id,
-        at: move.createdAt.toISOString(),
-        sku: skuOf.get(move.variantId) ?? '—',
-        change: move.delta,
-        kind: KIND[move.reason],
-        reason: move.note ?? DEFAULT_NOTE[KIND[move.reason]],
-      }));
+      const history = await describe(moves);
       const counts = await links.orders().openOrderCounts(madeToOrder.map((item) => item.productId));
       const made: MadeToOrderRow[] = madeToOrder.map((item) => ({
         productId: item.productId,

@@ -1,3 +1,4 @@
+import { invalid } from '../../core/errors/app-error';
 import type { CatalogPort, PurchasableVariant } from '../../core/ports/catalog.port';
 import { toProduct } from './catalog.mapper';
 import * as repository from './catalog.repository';
@@ -9,6 +10,57 @@ const label = (variant: repository.VariantRow) =>
 export function createCatalogPort(deps: CatalogDeps): CatalogPort {
   const { database } = deps;
   return {
+    async setMainImage(tx, productId, fileId, alt) {
+      const row = await repository.lockProduct(tx.db, productId);
+      if (!row) throw invalid('One of the products is no longer there.');
+      const images = await repository.imagesOf(tx.db, [productId]);
+      const rest = images.slice(1).filter((item) => item.fileId !== fileId);
+      await repository.replaceImages(tx.db, productId, [{ fileId, alt }, ...rest.map((item) => ({ fileId: item.fileId, alt: item.alt }))]);
+    },
+
+    async publicProductId(slug) {
+      const row = await repository.findProductBySlug(database.db, slug);
+      if (!row || row.status !== 'published') return null;
+      const [collection] = await repository.collectionsByIds(database.db, [row.collectionId]);
+      return collection?.isVisible ? row.id : null;
+    },
+
+    async productNames(ids) {
+      const rows = await repository.productsByIds(database.db, [...new Set(ids)]);
+      const collections = await repository.collectionsByIds(database.db, [...new Set(rows.map((row) => row.collectionId))]);
+      const images = await repository.imagesOf(database.db, rows.map((row) => row.id));
+      const files = await deps.files.refs(images.map((item) => item.fileId));
+      return new Map(
+        rows.map((row) => {
+          const first = images.find((item) => item.productId === row.id);
+          const file = first ? files.get(first.fileId) : undefined;
+          return [
+            row.id,
+            {
+              id: row.id,
+              name: row.name,
+              slug: row.slug,
+              collectionId: row.collectionId,
+              image: file && first ? { ...file, alt: first.alt } : null,
+              public: row.status === 'published' && Boolean(collections.find((item) => item.id === row.collectionId)?.isVisible),
+            },
+          ] as const;
+        }),
+      );
+    },
+
+    async collectionNames(ids) {
+      const rows = await repository.collectionsByIds(database.db, [...new Set(ids)]);
+      const files = await deps.files.refs(rows.flatMap((row) => (row.imageFileId ? [row.imageFileId] : [])));
+      return new Map(
+        rows.map((row) => [row.id, { id: row.id, name: row.name, visible: row.isVisible, image: (row.imageFileId ? files.get(row.imageFileId) : undefined) ?? null }] as const),
+      );
+    },
+
+    async setRating(tx, productId, average, count) {
+      await repository.updateProduct(tx.db, productId, { ratingAverage: average === null ? null : Math.round(average * 100) / 100, ratingCount: count });
+    },
+
     async variants(ids) {
       const variants = await repository.variantsByIds(database.db, [...new Set(ids)]);
       const productRows = await repository.productsByIds(database.db, [...new Set(variants.map((item) => item.productId))]);

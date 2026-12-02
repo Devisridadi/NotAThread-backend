@@ -49,7 +49,14 @@ export function localFileRoutes(storage: LocalStorage, maxBytes: number): { uplo
     router.get('/files/local-download/:token', (async (req, res) => {
       const found = await storage.openDownload(String(req.params.token ?? ''));
       if (!found) throw notFound('This address has expired.');
-      res.set({ 'Content-Type': 'image/webp', 'Cache-Control': 'private, no-store' }).send(found.body);
+      const extension = found.key.split('.').pop() ?? '';
+      res
+        .set({
+          'Content-Type': extension === 'pdf' ? 'application/pdf' : 'image/webp',
+          'Cache-Control': 'private, no-store',
+          ...(extension === 'pdf' ? { 'Content-Disposition': 'attachment; filename="receipt.pdf"' } : {}),
+        })
+        .send(found.body);
     }) satisfies RequestHandler);
 
     router.get('/assets/*key', publicLimit, (async (req, res) => {

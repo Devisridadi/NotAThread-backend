@@ -16,6 +16,9 @@ import * as repository from './files.repository';
 import { filesRoutes } from './files.routes';
 import { createFilesService, type FilesService } from './files.service';
 
+/** How long a signed address of a private picture works. */
+const PRIVATE_SECONDS = 900;
+
 export interface FilesDeps {
   database: Database;
   audit: Audit;
@@ -46,6 +49,31 @@ export function createFilesModule(deps: FilesDeps): FilesModule {
   const local = deps.localStorage ? localFileRoutes(deps.localStorage, deps.maxBytes) : null;
 
   const port: FilesPort = {
+    async assertOwnedPrivate(tx, ids, userId, purpose) {
+      const unique = [...new Set(ids)];
+      const found = await repository.findReadyPrivate(tx.db, unique);
+      if (found.filter((row) => row.ownerUserId === userId && row.purpose === purpose).length !== unique.length) {
+        throw invalid('A photo is missing or not ready. Upload it again and try once more.', [
+          { field: 'attachmentFileIds', issue: 'file_not_available' },
+        ]);
+      }
+    },
+    async privateRefs(ids) {
+      const rows = await repository.findReadyPrivate(database.db, [...new Set(ids)]);
+      const refs = await Promise.all(
+        rows.map(async (row) => {
+          const url = await deps.storage.signDownload({ bucket: 'private', key: row.objectKey, expiresSeconds: PRIVATE_SECONDS });
+          return [row.id, { ...toFileRef(row, publicBaseUrl), url, thumbUrl: undefined, mediumUrl: undefined }] as const;
+        }),
+      );
+      return new Map(refs);
+    },
+    async readPrivate(id) {
+      const [row] = await repository.findReadyPrivate(database.db, [id]);
+      if (!row) return null;
+      const body = await deps.storage.read('private', row.objectKey);
+      return body ? { body, mimeType: row.mimeType } : null;
+    },
     async refs(ids) {
       const rows = await repository.findReadyPublic(database.db, [...new Set(ids)]);
       return new Map(rows.map((row) => [row.id, toFileRef(row, publicBaseUrl)]));

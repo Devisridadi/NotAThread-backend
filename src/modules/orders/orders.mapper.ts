@@ -46,7 +46,8 @@ export function toOrder(row: OrderRow, items: ItemRow[]): Order {
       totalPaise: row.totalPaise,
     },
     paidPaise: row.paidPaise,
-    balancePaise: Math.max(row.totalPaise - row.paidPaise, 0),
+    // A cancelled order owes nothing.
+    balancePaise: row.status === 'cancelled' ? 0 : Math.max(row.totalPaise - row.paidPaise, 0),
     refundedPaise: row.refundedPaise,
     customOrderId: row.customRequestId,
     quotationVersionId: row.quotationVersionId,

@@ -11,7 +11,10 @@ export function createPricingController(auth: Auth, pricing: PricingService) {
   const actor = (req: Request, res: Response): Actor => ({ userId: auth.current(res).userId, context: auth.context(req, res) });
   const id = (req: Request) => String(req.params.id ?? '');
   return {
-    offers: (async (req, res) => sendData(res, await pricing.offers(validate(offersQuerySchema, req.query).placement))) satisfies RequestHandler,
+    offers: (async (req, res) => {
+      const query = validate(offersQuerySchema, req.query);
+      sendData(res, await pricing.offers(query.placement, query.ids));
+    }) satisfies RequestHandler,
     areaCheck: (async (req, res) => sendData(res, await pricing.checkArea(validate(areaCheckQuerySchema, req.query).pin))) satisfies RequestHandler,
 
     promotions: (async (_req, res) => sendData(res, await pricing.listPromotions())) satisfies RequestHandler,

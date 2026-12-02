@@ -10,7 +10,7 @@ const HOUR = 60 * MINUTE;
 const address = (req: Request) => ipKeyGenerator(req.ip ?? 'unknown');
 
 /** The shop's public reads: the web server asks for them on behalf of many visitors, so they have their own, wider limit. */
-const PUBLIC_READS = /^\/api\/v1\/(collections|products|offers|service-areas\/check|assets)(\/|$)/;
+const PUBLIC_READS = /^\/api\/v1\/(collections|products|offers|service-areas\/check|assets|content|site-settings|reviews\/featured|reviews\/[0-9a-f-]{36}\/photos)(\/|$)/;
 
 /** "Who am I?" is asked by the web and admin servers for every private page and prefetched link. */
 const SESSION_CHECKS = new Set([`${API_PREFIX}${apiPaths.auth.me}`, `${API_PREFIX}${apiPaths.adminAuth.me}`]);
@@ -83,6 +83,9 @@ export function createLimiters() {
     cartChanges: limiter({ windowMs: 15 * MINUTE, limit: 300, key: userKey }),
     checkout: limiter({ windowMs: 15 * MINUTE, limit: 120, key: userKey }),
     placeOrder: limiter({ windowMs: HOUR, limit: 30, key: userKey }),
+    contact: limiter({ windowMs: HOUR, limit: 5, key: address }),
+    submitRequest: limiter({ windowMs: HOUR, limit: 10, key: userKey }),
+    messages: limiter({ windowMs: HOUR, limit: 60, key: userKey }),
     uploads: limiter({ windowMs: HOUR, limit: 120, key: userKey }),
     profileChange: limiter({ windowMs: HOUR, limit: 20, key: userKey }),
   };

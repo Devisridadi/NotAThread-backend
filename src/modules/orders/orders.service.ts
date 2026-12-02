@@ -3,12 +3,14 @@ import { createHash } from 'node:crypto';
 import type { CartLine } from '@nat/contracts/cart';
 import type { Address, AppliedPromotion } from '@nat/contracts/entities';
 import { CUSTOMER_CANCEL_STATUSES, type CheckoutQuote, type OrderDetail, type OrderSummary } from '@nat/contracts/orders';
+import { paymentStatusOf } from '@nat/contracts/payments';
 import { routes } from '@nat/contracts/routes';
 import type { z } from 'zod';
 import type { placeOrderSchema, quoteRequestSchema } from '@nat/contracts/orders';
 import type { Audit, RequestContext } from '../../core/audit/audit';
 import { lineOf } from '../../core/cart-line';
 import type { Sealer } from '../../core/crypto/crypto';
+import type { AlertsPort } from '../../core/ports/alerts.port';
 import type { Database, Tx } from '../../core/db/database';
 import { AppError, notFound } from '../../core/errors/app-error';
 import * as idempotency from '../../core/idempotency/idempotency';
@@ -17,8 +19,13 @@ import type { CatalogPort, PurchasableVariant } from '../../core/ports/catalog.p
 import type { IdentityPort, PersonSummary } from '../../core/ports/identity.port';
 import { StockShortage, type InventoryPort } from '../../core/ports/inventory.port';
 import type { NotificationsPort } from '../../core/ports/notifications.port';
+import type { OrderAccount, QuotationOrder } from '../../core/ports/orders.port';
+import type { PaymentsPort } from '../../core/ports/payments.port';
 import type { PricingPort, PriceQuote } from '../../core/ports/pricing.port';
+import { QUEUES } from '../../core/queue/jobs';
 import type { Queue } from '../../core/queue/queue';
+import type { Storage } from '../../core/storage/storage';
+import { createReceipts } from './orders.receipt';
 import * as repository from './orders.repository';
 import { toOrderDetail, toSummary, type PricingSnapshot, type StoredAddress } from './orders.mapper';
 
@@ -36,10 +43,13 @@ export interface OrdersDeps {
   identity: Pick<IdentityPort, 'people' | 'searchPeople' | 'address'>;
   notifications: NotificationsPort;
   queue: Queue;
+  storage: Storage;
   quoteSealer: Sealer;
   appBaseUrl: string;
   adminBaseUrl: string;
-  adminNotifyEmail?: string;
+  alerts: AlertsPort;
+  /** Connected after both modules exist. */
+  payments: () => PaymentsPort;
 }
 
 interface QuoteToken {
@@ -76,6 +86,9 @@ export type OrdersService = ReturnType<typeof createOrdersService>;
 
 export function createOrdersService(deps: OrdersDeps) {
   const { database, audit, catalog, inventory, pricing, cart, identity, notifications } = deps;
+
+  const receipts = createReceipts(deps);
+  const queueReceipt = (tx: Tx, orderId: string) => deps.queue.send(QUEUES.receipt, { orderId }, { tx });
 
   /** Everything read from the database before any order work starts, so a transaction never waits for a second connection. */
   async function gather(userId: string, addressId: string): Promise<Gathered> {
@@ -168,6 +181,10 @@ export function createOrdersService(deps: OrdersDeps) {
       by.userId,
     );
     await pricing.release(tx, order.id);
+    await queueReceipt(tx, order.id);
+    await notifications.notify(tx, { userId: order.userId, type: 'order_status', title: 'Order cancelled', body: `Order ${order.ref} was cancelled.`, linkPath: pathOf(order) });
+    // Money already received is not lost sight of: a refund waits for the admin (2.7).
+    await deps.payments().openRefundForCancellation(tx, { orderId: order.id, actorUserId: by.userId, actorRole: by.role });
     await audit.record(
       tx,
       {
@@ -186,17 +203,42 @@ export function createOrdersService(deps: OrdersDeps) {
       await notifications.queueEmail(tx, {
         template: 'order_cancelled',
         to: person.email,
-        data: { name: person.name, ref: order.ref, reason, orderUrl: new URL(routes.orders.detail(order.ref), deps.appBaseUrl).toString() },
+        data: { name: person.name, ref: order.ref, reason, orderUrl: pageOf(order) },
         relatedEntityType: 'order',
         relatedEntityId: order.id,
       });
     }
   }
 
+  const toAccount = (row: repository.OrderRow): OrderAccount => ({
+    id: row.id,
+    ref: row.ref,
+    userId: row.userId,
+    type: row.type,
+    status: row.status,
+    totalPaise: row.totalPaise,
+    paidPaise: row.paidPaise,
+  });
+
+  /** Where an order's customer can see it: custom orders have their own pages (D5). */
+  const pathOf = (order: { type: 'regular' | 'custom'; ref: string }) => (order.type === 'custom' ? routes.customOrders.detail(order.ref) : routes.orders.detail(order.ref));
+  const pageOf = (order: { type: 'regular' | 'custom'; ref: string }) => new URL(pathOf(order), deps.appBaseUrl).toString();
+
   return {
     quote,
     cancelInside,
     detail,
+    pageOf,
+    pathOf,
+    queueReceipt,
+    receipts,
+
+    /** Another customer's order answers "not found". */
+    async receipt(userId: string, ref: string) {
+      const row = await repository.findOrder(database.db, repository.mineByRef(userId, ref));
+      if (!row) throw notFound('That order was not found.');
+      return receipts.address(row);
+    },
 
     async place(
       userId: string,
@@ -216,7 +258,7 @@ export function createOrdersService(deps: OrdersDeps) {
       const earlier = await idempotency.peek(database.db, claimInput);
       if (earlier.state === 'mismatch') throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This request key was already used for a different order.');
       if (earlier.state === 'replay') return { status: earlier.status, body: earlier.body as OrderDetail };
-      const gathered = await gather(userId, input.addressId);
+      const [gathered, shopEmail] = await Promise.all([gather(userId, input.addressId), deps.alerts.adminEmail('newOrder')]);
 
       return database.withTx(async (tx) => {
         const claim = await idempotency.claim(tx.db, claimInput);
@@ -294,6 +336,8 @@ export function createOrdersService(deps: OrdersDeps) {
         }
 
         await pricing.redeem(tx, { orderId: order.id, userId, applied: breakdown.appliedPromotions as AppliedPromotion[] });
+        await queueReceipt(tx, order.id);
+        await notifications.notify(tx, { userId, type: 'order_status', title: 'Order placed', body: `We have received order ${order.ref}.`, linkPath: pathOf(order) });
         await cart.clear(tx, userId, gathered.rows.map((row) => row.lineId));
         await audit.record(
           tx,
@@ -324,10 +368,10 @@ export function createOrdersService(deps: OrdersDeps) {
             relatedEntityId: order.id,
           });
         }
-        if (deps.adminNotifyEmail) {
+        if (shopEmail) {
           await notifications.queueEmail(tx, {
             template: 'order_received_admin',
-            to: deps.adminNotifyEmail,
+            to: shopEmail,
             data: { ...emailData, customerName: person?.name ?? 'A customer', orderUrl: new URL(`/orders/${order.ref}`, deps.adminBaseUrl).toString() },
             relatedEntityType: 'order',
             relatedEntityId: order.id,
@@ -389,6 +433,94 @@ export function createOrdersService(deps: OrdersDeps) {
     },
 
     port: {
+      async deliveredFor(userId: string) {
+        const rows = await repository.deliveredOf(database.db, userId);
+        const items = await repository.itemsOf(database.db, rows.map((row) => row.id));
+        return rows.map((row) => ({
+          id: row.id,
+          ref: row.ref,
+          type: row.type,
+          deliveredAt: row.deliveredAt?.toISOString() ?? null,
+          items: items.filter((item) => item.orderId === row.id).map((item) => ({ productId: item.productId, name: item.nameSnapshot })),
+        }));
+      },
+      async summaries(ids: string[]) {
+        const rows = await repository.ordersByIds(database.db, [...new Set(ids)]);
+        const items = await repository.itemsOf(database.db, rows.map((row) => row.id));
+        return new Map(rows.map((row) => [row.id, { ref: row.ref, itemName: items.find((item) => item.orderId === row.id)?.nameSnapshot ?? '' }]));
+      },
+      async lockAccount(tx: Tx, idOrRef: string) {
+        const row = await repository.lockOrder(tx.db, repository.byIdOrRef(idOrRef));
+        return row ? toAccount(row) : null;
+      },
+      async account(idOrRef: string) {
+        const row = await repository.findOrder(database.db, repository.byIdOrRef(idOrRef));
+        return row ? toAccount(row) : null;
+      },
+      async saveTotals(tx: Tx, orderId: string, totals: { paidPaise: number; refundedPaise: number }) {
+        const row = (await repository.findOrder(tx.db, repository.byIdOrRef(orderId)))!;
+        await repository.updateOrder(tx.db, orderId, { ...totals, paymentStatus: paymentStatusOf(row.totalPaise, totals.paidPaise, totals.refundedPaise) });
+        await queueReceipt(tx, orderId);
+      },
+      async refsById(ids: string[]) {
+        return new Map((await repository.ordersByIds(database.db, [...new Set(ids)])).map((row) => [row.id, row.ref]));
+      },
+      async refsByItem(itemIds: string[]) {
+        return new Map((await repository.refsByItemIds(database.db, [...new Set(itemIds)])).map((row) => [row.itemId, row.ref]));
+      },
+      async createFromQuotation(tx: Tx, input: QuotationOrder) {
+        const totalPaise = input.amountPaise - input.discountPaise;
+        const placedAt = new Date();
+        const breakdown = {
+          subtotalPaise: input.amountPaise,
+          discountPaise: input.discountPaise,
+          // The quoted price is the whole price; the admin may still change the delivery charge with a reason.
+          deliveryChargePaise: 0,
+          taxPaise: 0,
+          totalPaise,
+          appliedPromotions: [],
+          deliveryRule: 'quotation',
+        };
+        const order = await repository.insertOrder(tx.db, {
+          ref: input.ref,
+          type: 'custom',
+          userId: input.userId,
+          addressSnapshot: input.address,
+          subtotalPaise: breakdown.subtotalPaise,
+          discountPaise: breakdown.discountPaise,
+          deliveryChargePaise: 0,
+          taxPaise: 0,
+          totalPaise,
+          customRequestId: input.requestId,
+          quotationVersionId: input.quotationId,
+          pricingSnapshot: { breakdown, couponCode: null, customerNote: null } satisfies PricingSnapshot,
+          placedAt,
+        });
+        await repository.insertItems(tx.db, [
+          {
+            orderId: order.id,
+            productId: null,
+            variantId: null,
+            nameSnapshot: input.itemName,
+            variantSnapshot: input.itemDetail,
+            unitPricePaise: input.amountPaise,
+            quantity: 1,
+            lineTotalPaise: input.amountPaise,
+            customisation: null,
+          },
+        ]);
+        await repository.insertHistory(tx.db, { orderId: order.id, fromStatus: null, toStatus: 'placed', actorUserId: input.userId, actorRole: 'customer' });
+        await queueReceipt(tx, order.id);
+        return { id: order.id, ref: order.ref, totalPaise };
+      },
+      async customDetail(requestId: string) {
+        const [row] = await repository.byRequestIds(database.db, [requestId]);
+        return row ? detail(row) : null;
+      },
+      async customStatuses(requestIds: string[]) {
+        const rows = await repository.byRequestIds(database.db, requestIds);
+        return new Map(rows.flatMap((row) => (row.customRequestId ? [[row.customRequestId, { id: row.id, ref: row.ref, status: row.status }] as const] : [])));
+      },
       countOrders: (userId: string, tx?: Tx) => repository.countLive(tx?.db ?? database.db, userId),
       async openQuantities(variantIds: string[]) {
         return new Map((await repository.openQuantities(database.db, variantIds)).flatMap((row) => (row.variantId ? [[row.variantId, row.total] as const] : [])));

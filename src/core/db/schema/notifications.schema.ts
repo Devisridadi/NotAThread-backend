@@ -31,6 +31,8 @@ export const emailDeliveries = pgTable(
     status: text('status', { enum: EMAIL_STATUS }).notNull().default('queued'),
     attempts: integer('attempts').notNull().default(0),
     lastError: text('last_error'),
+    /** The message facts, encrypted, kept only until it is sent, so the admin can send it again. */
+    sealedPayload: text('sealed_payload'),
     relatedEntityType: text('related_entity_type'),
     relatedEntityId: text('related_entity_id'),
     sentAt: timestamptz('sent_at'),

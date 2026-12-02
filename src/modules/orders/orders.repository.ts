@@ -36,6 +36,8 @@ export const findOrder = async (db: Db, where: SQL) => one(await db.select().fro
 
 export const ownedByRef = (userId: string, ref: string): SQL =>
   and(eq(orders.userId, userId), eq(orders.ref, ref), eq(orders.type, 'regular'))!;
+/** A customer's own order of either kind. */
+export const mineByRef = (userId: string, ref: string): SQL => and(eq(orders.userId, userId), eq(orders.ref, ref))!;
 export const byIdOrRef = (value: string) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value) ? eq(orders.id, value) : eq(orders.ref, value);
 
@@ -113,6 +115,17 @@ export async function listForAdmin(db: Db, filter: AdminFilter, page: number, pa
   const [counted] = await db.select({ total: count() }).from(orders).where(where);
   return { rows, total: counted?.total ?? 0 };
 }
+
+export const byRequestIds = (db: Db, requestIds: string[]) =>
+  requestIds.length === 0 ? Promise.resolve([]) : db.select().from(orders).where(inArray(orders.customRequestId, requestIds));
+
+export const refsByItemIds = (db: Db, itemIds: string[]) =>
+  itemIds.length === 0
+    ? Promise.resolve([])
+    : db.select({ itemId: orderItems.id, ref: orders.ref }).from(orderItems).innerJoin(orders, eq(orders.id, orderItems.orderId)).where(inArray(orderItems.id, itemIds));
+
+export const deliveredOf = (db: Db, userId: string) =>
+  db.select().from(orders).where(and(eq(orders.userId, userId), eq(orders.status, 'delivered'))).orderBy(desc(orders.deliveredAt)).limit(100);
 
 export const ordersByIds = (db: Db, ids: string[]) =>
   ids.length === 0 ? Promise.resolve([]) : db.select().from(orders).where(inArray(orders.id, ids));

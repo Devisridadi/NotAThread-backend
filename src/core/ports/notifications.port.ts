@@ -11,8 +11,50 @@ export interface OrderEmailData {
   orderUrl: string;
 }
 
+/** The other emails: a heading, a few plain lines and one link. Never a password, address or phone number. */
+export type NoticeTemplate =
+  | 'request_received'
+  | 'request_received_admin'
+  | 'request_message'
+  | 'request_message_admin'
+  | 'quotation_sent'
+  | 'quotation_expired'
+  | 'quotation_response_admin'
+  | 'order_status'
+  | 'payment_recorded'
+  | 'refund_updated'
+  | 'review_received_admin'
+  | 'review_moderated'
+  | 'enquiry_received'
+  | 'low_stock_admin';
+
+export interface NoticeData {
+  subject: string;
+  /** Who is greeted; the shop's own alerts leave it out. */
+  name?: string;
+  lines: string[];
+  linkUrl?: string;
+  linkLabel?: string;
+}
+
+/** Something to show in the customer's notification list. */
+export interface NoticeRequest {
+  userId: string;
+  type: string;
+  title: string;
+  body: string;
+  linkPath: string | null;
+}
+
 /** Each email the shop sends, with the facts its text needs. */
 export type EmailRequest =
+  | {
+      template: NoticeTemplate;
+      to: string;
+      data: NoticeData;
+      relatedEntityType: 'order' | 'request' | 'review' | 'enquiry' | 'stock';
+      relatedEntityId: string;
+    }
   | {
       template: 'password_reset';
       to: string;
@@ -55,4 +97,6 @@ export type EmailContent = EmailRequest extends infer Request
 export interface NotificationsPort {
   /** Records the email and queues it inside the caller's transaction. It is sent by the worker. */
   queueEmail(tx: Tx, request: EmailRequest): Promise<void>;
+  /** Adds to the customer's notification list, inside the caller's transaction. */
+  notify(tx: Tx, request: NoticeRequest): Promise<void>;
 }

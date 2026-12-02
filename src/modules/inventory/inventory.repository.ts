@@ -1,5 +1,5 @@
 /** The only place that touches the stock tables. No business rules here. */
-import { desc, eq, inArray, sql } from 'drizzle-orm';
+import { count, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../../core/db/database';
 import { inventoryItems, stockMovements } from '../../core/db/schema/inventory.schema';
 
@@ -52,6 +52,13 @@ export async function insertOrderMovement(db: Db, values: typeof stockMovements.
 
 export const recentMovements = (db: Db, limit: number) =>
   db.select().from(stockMovements).orderBy(desc(stockMovements.createdAt)).limit(limit);
+
+export async function pageMovements(db: Db, variantId: string | undefined, page: number, pageSize: number) {
+  const where = variantId ? eq(stockMovements.variantId, variantId) : undefined;
+  const rows = await db.select().from(stockMovements).where(where).orderBy(desc(stockMovements.createdAt), desc(stockMovements.id)).limit(pageSize).offset((page - 1) * pageSize);
+  const [counted] = await db.select({ total: count() }).from(stockMovements).where(where);
+  return { rows, total: counted?.total ?? 0 };
+}
 
 export async function lockItem(db: Db, variantId: string) {
   const [row] = await db.select().from(inventoryItems).where(eq(inventoryItems.variantId, variantId)).for('update');

@@ -16,6 +16,8 @@ export function ordersRoutes(controller: OrdersController, auth: Auth, limiters:
   router.get(shopPaths.orders.root, ...customer, controller.list);
   router.get('/orders/:ref', ...customer, controller.get);
   router.post('/orders/:ref/cancel', ...customerChange, limiters.placeOrder, controller.cancel);
+  router.get('/orders/:ref/receipt', ...customer, controller.receipt);
+  router.get('/admin/orders/:id/receipt', ...admin, controller.adminReceipt);
 
   router.get(shopPaths.admin.orders, ...admin, controller.adminList);
   router.get('/admin/orders/:id', ...admin, controller.adminGet);

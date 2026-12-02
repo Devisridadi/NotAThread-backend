@@ -17,9 +17,9 @@ function grants(role: string): string[] {
     `GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${role}`,
     // Accounts are never deleted; history and money records are only added to or voided.
     `REVOKE DELETE ON users, orders, order_items, payments, refunds FROM ${role}`,
-    `REVOKE UPDATE, DELETE ON audit_logs, order_status_history FROM ${role}`,
+    `REVOKE UPDATE, DELETE ON audit_logs, order_status_history, request_events FROM ${role}`,
     // Report views are read only.
-    `REVOKE INSERT, UPDATE, DELETE ON rpt_orders_daily, rpt_best_sellers, rpt_payments_summary FROM ${role}`,
+    `REVOKE INSERT, UPDATE, DELETE ON rpt_orders_daily, rpt_best_sellers, rpt_payments_summary, rpt_refunds_daily, rpt_sales_orders, rpt_attention, rpt_customer_totals, rpt_audit_log FROM ${role}`,
     `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA ${QUEUE_SCHEMA} TO ${role}`,
     `GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA ${QUEUE_SCHEMA} TO ${role}`,
     `GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA ${QUEUE_SCHEMA} TO ${role}`,

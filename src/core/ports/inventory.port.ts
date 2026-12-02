@@ -23,6 +23,8 @@ export interface StockLine {
 }
 
 export interface InventoryPort {
+  /** Pieces and materials that are low or gone, in words, for the daily alert. */
+  lowStock(): Promise<string[]>;
   /** Stock on hand for each variant that keeps stock. Variants without a stock record are absent. */
   levels(variantIds: string[]): Promise<Map<string, StockLevel>>;
   /** Starts the stock record of a new variant, with opening stock recorded as a movement. */

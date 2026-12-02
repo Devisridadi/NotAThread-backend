@@ -10,6 +10,9 @@ import { createInventoryController } from './inventory.controller';
 import { createInventoryPort } from './inventory.port';
 import { inventoryRoutes } from './inventory.routes';
 import { createInventoryService } from './inventory.service';
+import { createMaterialsService } from './materials.service';
+
+type InventoryOrders = Pick<OrdersPort, 'openQuantities' | 'openOrderCounts' | 'refsByItem' | 'refsById' | 'account'>;
 
 export interface InventoryDeps {
   database: Database;
@@ -21,9 +24,9 @@ export function createInventoryModule(deps: InventoryDeps): {
   port: InventoryPort;
   routes(): Router;
   /** Connects the modules whose facts the stock screen shows. */
-  connect(catalog: CatalogPort, orders: Pick<OrdersPort, 'openQuantities' | 'openOrderCounts'>): void;
+  connect(catalog: CatalogPort, orders: InventoryOrders): void;
 } {
-  const connected: { catalog: CatalogPort | null; orders: Pick<OrdersPort, 'openQuantities' | 'openOrderCounts'> | null } = {
+  const connected: { catalog: CatalogPort | null; orders: InventoryOrders | null } = {
     catalog: null,
     orders: null,
   };
@@ -35,9 +38,19 @@ export function createInventoryModule(deps: InventoryDeps): {
     catalog: () => need(connected.catalog),
     orders: () => need(connected.orders),
   });
-  const controller = createInventoryController(deps.auth, service);
+  const materials = createMaterialsService(deps, () => need(connected.orders));
+  const controller = createInventoryController(deps.auth, service, materials);
   return {
-    port: createInventoryPort(deps.database),
+    port: {
+      ...createInventoryPort(deps.database),
+      async lowStock() {
+        const [{ rows }, { materials: list }] = await Promise.all([service.overview(), materials.register()]);
+        return [
+          ...rows.filter((row) => row.onHand <= row.lowAt).map((row) => `${row.productName} (${row.variantLabel}): ${row.onHand === 0 ? 'sold out' : `${row.onHand} left`}`),
+          ...list.filter((item) => item.isActive && item.onHand <= item.reorderAt).map((item) => `Material ${item.name}: ${item.onHand} ${item.unit} left`),
+        ];
+      },
+    },
     routes: () => inventoryRoutes(controller, deps.auth),
     connect(catalog, orders) {
       connected.catalog = catalog;

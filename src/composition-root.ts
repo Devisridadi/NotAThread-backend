@@ -22,6 +22,14 @@ import { createInventoryModule } from './modules/inventory';
 import { createRevalidateHandler } from './core/queue/revalidate-job';
 import { createOrdersModule } from './modules/orders';
 import { createPricingModule } from './modules/pricing';
+import { createRequestsModule } from './modules/requests';
+import { createReviewsModule } from './modules/reviews';
+import { createContentModule } from './modules/content';
+import { createReportingModule } from './modules/reporting';
+import type { ReviewsPort } from './core/ports/reviews.port';
+import type { CatalogPort } from './core/ports/catalog.port';
+import { createPaymentsModule } from './modules/payments';
+import type { AlertsPort } from './core/ports/alerts.port';
 import { createIdentityModule, type IdentityDeps } from './modules/identity';
 import { createNotificationsModule } from './modules/notifications';
 
@@ -57,6 +65,8 @@ export function buildServices(env: Env, role: 'api' | 'worker' | 'script', overr
     database,
     queue,
     logger,
+    audit,
+    auth,
     sealer: createSealer(env.SESSION_SECRET, 'email-job'),
   });
   const identity = createIdentityModule({
@@ -110,6 +120,21 @@ export function buildServices(env: Env, role: 'api' | 'worker' | 'script', overr
   const cart = createCartModule({ database, auth, catalog: catalog.port });
   const pricing = createPricingModule({ database, audit, auth, queue });
 
+  const later: { reviews?: ReviewsPort } = {};
+  const content = createContentModule({
+    database,
+    audit,
+    auth,
+    queue,
+    files: files.port,
+    catalog: (): CatalogPort => catalog.port,
+    reviews: () => later.reviews!,
+    notifications: notifications.port,
+    fallbackNotifyEmail: env.ADMIN_NOTIFY_EMAIL,
+    adminBaseUrl: env.ADMIN_BASE_URL,
+  });
+  const alerts: AlertsPort = content.alerts;
+
   const orders = createOrdersModule({
     database,
     audit,
@@ -121,21 +146,82 @@ export function buildServices(env: Env, role: 'api' | 'worker' | 'script', overr
     identity: identity.port,
     notifications: notifications.port,
     queue,
+    storage,
     quoteSealer: createSealer(env.SESSION_SECRET, 'checkout-quote'),
     appBaseUrl: env.APP_BASE_URL,
     adminBaseUrl: env.ADMIN_BASE_URL,
-    adminNotifyEmail: env.ADMIN_NOTIFY_EMAIL,
+    alerts,
+  });
+  const payments = createPaymentsModule({
+    database,
+    audit,
+    auth,
+    orders: orders.port,
+    identity: identity.port,
+    notifications: notifications.port,
+    appBaseUrl: env.APP_BASE_URL,
+  });
+  orders.connect(payments.port);
+
+  const reviews = createReviewsModule({
+    database,
+    audit,
+    auth,
+    queue,
+    catalog: catalog.port,
+    files: files.port,
+    identity: identity.port,
+    orders: orders.port,
+    notifications: notifications.port,
+    alerts,
+    adminBaseUrl: env.ADMIN_BASE_URL,
+  });
+
+  later.reviews = reviews.port;
+
+  const requests = createRequestsModule({
+    database,
+    audit,
+    auth,
+    catalog: catalog.port,
+    files: files.port,
+    identity: identity.port,
+    orders: orders.port,
+    notifications: notifications.port,
+    alerts,
+    appBaseUrl: env.APP_BASE_URL,
+    adminBaseUrl: env.ADMIN_BASE_URL,
   });
   pricing.connect((userId, tx) => orders.port.countOrders(userId, tx));
   inventory.connect(catalog.port, orders.port);
 
+  /** One email a day listing what is low, when there is anything and the alert is on. */
+  async function sendStockDigest(): Promise<boolean> {
+    const to = await alerts.adminEmail('lowStock');
+    const lines = to ? await inventory.port.lowStock() : [];
+    if (!to || lines.length === 0) return false;
+    await database.withTx((tx) =>
+      notifications.port.queueEmail(tx, {
+        template: 'low_stock_admin',
+        to,
+        data: { subject: `Low stock: ${lines.length} to look at`, lines: lines.slice(0, 50), linkUrl: new URL('/inventory', env.ADMIN_BASE_URL).toString(), linkLabel: 'Open inventory' },
+        relatedEntityType: 'stock',
+        relatedEntityId: 'daily',
+      }),
+    );
+    return true;
+  }
+
   return {
+    sendStockDigest,
+    generateReceipt: orders.generateReceipt,
     logger,
     database,
     queue,
     identity: identity.port,
     files: files.service,
     pricing: pricing.service,
+    expireQuotations: (now?: Date) => requests.expireDue(now),
 
     /** The HTTP application, with fresh request limits. */
     app(): Express {
@@ -148,7 +234,7 @@ export function buildServices(env: Env, role: 'api' | 'worker' | 'script', overr
         open: [healthRoutes({ database: () => database.ping(), queue: () => queue.ping() })],
         rateLimit: limiters.general,
         uploads: files.uploadRoutes(),
-        routers: [identity.routes(limiters), files.routes(limiters), ...files.readRoutes(limiters), catalog.routes(limiters), pricing.routes(limiters), inventory.routes(), cart.routes(limiters), orders.routes(limiters)],
+        routers: [identity.routes(limiters), files.routes(limiters), ...files.readRoutes(limiters), catalog.routes(limiters), pricing.routes(limiters), inventory.routes(), cart.routes(limiters), orders.routes(limiters), requests.routes(limiters), payments.routes(), notifications.routes(), reviews.routes(limiters), content.routes(limiters), createReportingModule({ database, auth }).routes()],
       });
     },
 
@@ -160,6 +246,12 @@ export function buildServices(env: Env, role: 'api' | 'worker' | 'script', overr
       await queue.work<{ fileId: string }>(QUEUES.fileProcess, (job) => files.service.process(job.fileId));
       await queue.work(QUEUES.fileCleanup, async () => void (await files.service.cleanup()));
       await queue.schedule(QUEUES.fileCleanup, '15 22 * * *');
+      await queue.work(QUEUES.quotationExpire, async () => void (await requests.expireDue()));
+      await queue.schedule(QUEUES.quotationExpire, '5 * * * *');
+      await queue.work<{ orderId: string }>(QUEUES.receipt, (job) => orders.generateReceipt(job.orderId));
+      await queue.work(QUEUES.stockDigest, async () => void (await sendStockDigest()));
+      // 8 in the morning in India.
+      await queue.schedule(QUEUES.stockDigest, '30 2 * * *');
       await queue.work(
         QUEUES.siteRevalidate,
         createRevalidateHandler({ url: env.WEB_REVALIDATE_URL, secret: env.REVALIDATE_SECRET, logger }),

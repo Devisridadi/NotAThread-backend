@@ -2,9 +2,11 @@ import { apiPaths } from '@nat/contracts/auth';
 import { Router, type RequestHandler } from 'express';
 import type { Auth } from '../../core/auth/auth';
 import type { Limiters } from '../../core/rate-limit/limiters';
+import { shopPaths } from '@nat/contracts/paths';
 import type { IdentityController } from './identity.controller';
+import type { customersController } from './identity.customers.controller';
 
-export function identityRoutes(controller: IdentityController, auth: Auth, limiters: Limiters): Router {
+export function identityRoutes(controller: IdentityController, auth: Auth, limiters: Limiters, customers: ReturnType<typeof customersController>): Router {
   const router = Router();
 
   const customer = auth.loadSession('customer');
@@ -57,5 +59,10 @@ export function identityRoutes(controller: IdentityController, auth: Auth, limit
   router.post(adminAuth.logout, admin, ownKind('admin:access'), csrfWhenSignedIn('admin'), controller.logout('admin'));
   router.get(adminAuth.me, limiters.sessionCheck, admin, auth.requirePermission('admin:access'), controller.me);
 
+  const adminOnly = [admin, auth.requirePermission('admin:access')];
+  router.get(shopPaths.admin.customers, ...adminOnly, customers.list);
+  router.get('/admin/customers/:id', ...adminOnly, customers.get);
+  router.patch('/admin/customers/:id/status', ...adminOnly, auth.requireCsrf('admin'), customers.setStatus);
+  router.post('/admin/customers/:id/reset-password', ...adminOnly, auth.requireCsrf('admin'), customers.sendReset);
   return router;
 }

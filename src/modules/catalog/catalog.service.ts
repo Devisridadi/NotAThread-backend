@@ -5,6 +5,7 @@ import type { Database } from '../../core/db/database';
 import type { FilesPort } from '../../core/ports/files.port';
 import type { InventoryPort } from '../../core/ports/inventory.port';
 import { toCollection, toProduct, toSubcategory, type ProductParts } from './catalog.mapper';
+import { getSetting } from '../../core/settings/settings';
 import * as repository from './catalog.repository';
 
 export interface CatalogDeps {
@@ -29,9 +30,10 @@ export async function loadProducts(
     repository.variantsOf(database.db, ids),
     options.images === 'all' ? repository.imagesOf(database.db, ids) : Promise.resolve([]),
   ]);
-  const [levels, fileRefs] = await Promise.all([
+  const [levels, fileRefs, shop] = await Promise.all([
     inventory.levels(variants.map((item) => item.id)),
     files.refs(images.map((item) => item.fileId)),
+    getSetting<{ showStockNumbers?: boolean }>(database.db, 'shop'),
   ]);
   return rows.map((row) => ({
     row,
@@ -40,6 +42,7 @@ export async function loadProducts(
       images: images.filter((item) => item.productId === row.id),
       levels,
       files: fileRefs,
+      showAllStock: shop?.showStockNumbers ?? false,
     },
   }));
 }

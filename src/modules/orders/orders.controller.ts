@@ -35,6 +35,9 @@ export function createOrdersController(auth: Auth, orders: OrdersService, admin:
       sendData(res, result.body, result.status);
     }) satisfies RequestHandler,
 
+    receipt: (async (req, res) => sendData(res, await orders.receipt(userId(res), ref(req)))) satisfies RequestHandler,
+    adminReceipt: (async (req, res) => sendData(res, await admin.receipt(ref(req)))) satisfies RequestHandler,
+
     list: (async (req, res) => {
       const page = wholeNumber(req.query.page, 1, 10_000);
       const pageSize = wholeNumber(req.query.pageSize, 20, 100);

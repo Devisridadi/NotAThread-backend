@@ -2,7 +2,7 @@ import type { Database } from '../../core/db/database';
 import { StockShortage, type InventoryPort } from '../../core/ports/inventory.port';
 import * as repository from './inventory.repository';
 
-export function createInventoryPort(database: Database): InventoryPort {
+export function createInventoryPort(database: Database): Omit<InventoryPort, 'lowStock'> {
   return {
     async levels(variantIds) {
       const rows = await repository.findLevels(database.db, variantIds);

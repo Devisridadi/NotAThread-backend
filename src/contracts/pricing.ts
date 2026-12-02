@@ -119,7 +119,14 @@ export const deliveryRulesInputSchema = z.object({
   notServiceableMessage: text('a message', 300),
 });
 
-export const offersQuerySchema = z.object({ placement: z.enum(['landing', 'home']) });
+export const offersQuerySchema = z.object({ placement: z.enum(['landing', 'home']),
+  /** The offers the page content picked, in this order. Only running ones come back. */
+  ids: z
+    .string()
+    .max(400)
+    .optional()
+    .transform((value) => value?.split(',').filter((id) => /^[0-9a-f-]{36}$/i.test(id))),
+});
 export const areaCheckQuerySchema = z.object({ pin: pinCodeSchema });
 
 export interface AreaCheck {

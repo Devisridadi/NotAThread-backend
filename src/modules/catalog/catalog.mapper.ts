@@ -29,6 +29,8 @@ export interface ProductParts {
   images: ImageRow[];
   levels: Map<string, StockLevel>;
   files: Map<string, FileRef>;
+  /** The shop-wide switch: show how many are left for every ready-made piece. */
+  showAllStock?: boolean;
 }
 
 /** Ready-made pieces are in stock while some is left; the others while the shop takes orders. */
@@ -38,7 +40,7 @@ export function isAvailable(product: ProductRow, variant: VariantRow, level: Sto
   return product.acceptingOrders;
 }
 
-function toVariant(product: ProductRow, row: VariantRow, levels: Map<string, StockLevel>): ProductVariant {
+function toVariant(product: ProductRow, row: VariantRow, levels: Map<string, StockLevel>, showAll = false): ProductVariant {
   const level = levels.get(row.id);
   const keepsStock = product.fulfilmentType === 'ready_made';
   return {
@@ -50,7 +52,7 @@ function toVariant(product: ProductRow, row: VariantRow, levels: Map<string, Sto
     pricePaise: row.pricePaise,
     comparePricePaise: row.comparePricePaise,
     inStock: isAvailable(product, row, level),
-    stockQuantity: keepsStock && product.showStock ? (level?.quantity ?? 0) : null,
+    stockQuantity: keepsStock && (product.showStock || showAll) ? (level?.quantity ?? 0) : null,
   };
 }
 
@@ -72,7 +74,7 @@ export function toProduct(row: ProductRow, parts: ProductParts): Product {
     fulfilmentType: row.fulfilmentType,
     status: row.status,
     images: toImages(parts.images, parts.files),
-    variants: parts.variants.filter((item) => item.isActive).map((item) => toVariant(row, item, parts.levels)),
+    variants: parts.variants.filter((item) => item.isActive).map((item) => toVariant(row, item, parts.levels, parts.showAllStock)),
     leadTimeDays: row.leadTimeDays,
     customisationFields: row.customisationFields as CustomisationField[],
     isFeatured: row.isFeatured,

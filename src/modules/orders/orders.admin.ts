@@ -3,6 +3,7 @@ import type { AdminOrder, AdminOrderListItem } from '@nat/contracts/orders';
 import { FINAL_STATUSES, ORDER_TRANSITIONS } from '@nat/contracts/orders';
 import type { adminCancelSchema, adminOrderQuerySchema, deliveryUpdateSchema, statusChangeSchema } from '@nat/contracts/orders';
 import type { OrderStatus } from '@nat/contracts/enums';
+import { paymentStatusOf } from '@nat/contracts/payments';
 import type { z } from 'zod';
 import type { RequestContext } from '../../core/audit/audit';
 import type { Tx } from '../../core/db/database';
@@ -45,7 +46,23 @@ export function createOrdersAdmin(deps: OrdersDeps, customer: OrdersService) {
     return row;
   };
 
+  /** What the customer is told when an order moves. Confirmation, dispatch and delivery are also emailed. */
+  const NEWS: Partial<Record<OrderStatus, { title: string; body: (ref: string) => string; email: boolean }>> = {
+    confirmed: { title: 'Order confirmed', body: (ref) => `Order ${ref} is confirmed.`, email: true },
+    in_production: { title: 'We are making your order', body: (ref) => `Order ${ref} is being made.`, email: false },
+    quality_check: { title: 'Quality check', body: (ref) => `Order ${ref} is being checked.`, email: false },
+    ready_for_delivery: { title: 'Ready for delivery', body: (ref) => `Order ${ref} is ready for delivery.`, email: false },
+    out_for_delivery: { title: 'Out for delivery', body: (ref) => `Order ${ref} is on its way.`, email: true },
+    delivered: { title: 'Delivered', body: (ref) => `Order ${ref} was delivered. You can now review it.`, email: true },
+  };
+
   return {
+    async receipt(idOrRef: string) {
+      const row = await repository.findOrder(database.db, repository.byIdOrRef(idOrRef));
+      if (!row) throw notFound('That order was not found.');
+      return customer.receipts.address(row);
+    },
+
     async list(query: z.output<typeof adminOrderQuerySchema>): Promise<{ items: AdminOrderListItem[]; total: number }> {
       const userIds = query.q ? await identity.searchPeople(query.q) : [];
       const { rows, total } = await repository.listForAdmin(
@@ -105,6 +122,8 @@ export function createOrdersAdmin(deps: OrdersDeps, customer: OrdersService) {
 
     /** One step along the status machine. Cancelling is a separate request. */
     async changeStatus(idOrRef: string, input: z.output<typeof statusChangeSchema>, actor: Actor): Promise<AdminOrder> {
+      const owner = await repository.findOrder(database.db, repository.byIdOrRef(idOrRef));
+      const person = owner ? (await identity.people([owner.userId])).get(owner.userId) : undefined;
       const done = await database.withTx(async (tx) => {
         const order = await lock(tx, idOrRef);
         const allowed = ORDER_TRANSITIONS[order.status];
@@ -129,6 +148,20 @@ export function createOrdersAdmin(deps: OrdersDeps, customer: OrdersService) {
         await repository.insertHistory(tx.db, { orderId: order.id, fromStatus: order.status, toStatus: input.toStatus, actorUserId: actor.userId, actorRole: 'admin', reason: input.reason });
         if (input.toStatus === 'out_for_delivery') await repository.saveDelivery(tx.db, order.id, { dispatchedAt: now });
         if (input.toStatus === 'delivered') await repository.saveDelivery(tx.db, order.id, { deliveredAt: now });
+        await customer.queueReceipt(tx, order.id);
+        const news = NEWS[input.toStatus];
+        if (news) {
+          await deps.notifications.notify(tx, { userId: order.userId, type: 'order_status', title: news.title, body: news.body(order.ref), linkPath: customer.pathOf(order) });
+          if (news.email && person) {
+            await deps.notifications.queueEmail(tx, {
+              template: 'order_status',
+              to: person.email,
+              data: { subject: `${news.title}: ${order.ref}`, name: person.name, lines: [news.body(order.ref)], linkUrl: customer.pageOf(order), linkLabel: 'See your order' },
+              relatedEntityType: 'order',
+              relatedEntityId: order.id,
+            });
+          }
+        }
         await audit.record(
           tx,
           { actorUserId: actor.userId, actorRole: 'admin', action: 'order.status_changed', entityType: 'order', entityId: order.id, before: { status: order.status }, after: { status: input.toStatus }, reason: input.reason ?? undefined },
@@ -189,6 +222,9 @@ export function createOrdersAdmin(deps: OrdersDeps, customer: OrdersService) {
             deliveryOverridePaise: input.deliveryChargePaise,
             totalPaise: order.subtotalPaise - order.discountPaise + input.deliveryChargePaise + order.taxPaise,
           });
+          await customer.queueReceipt(tx, order.id);
+          // The status follows the new total.
+          updated = await repository.updateOrder(tx.db, order.id, { paymentStatus: paymentStatusOf(updated.totalPaise, updated.paidPaise, updated.refundedPaise) });
           await audit.record(
             tx,
             {

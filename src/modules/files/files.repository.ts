@@ -27,6 +27,11 @@ export const findReadyPublic = (db: Db, ids: string[]): Promise<FileRow[]> =>
           ),
         );
 
+export const findReadyPrivate = (db: Db, ids: string[]): Promise<FileRow[]> =>
+  ids.length === 0
+    ? Promise.resolve([])
+    : db.select().from(fileAssets).where(and(inArray(fileAssets.id, ids), eq(fileAssets.status, 'ready'), eq(fileAssets.bucket, 'private')));
+
 export async function insertFile(db: Db, values: NewFileRow): Promise<FileRow> {
   const [row] = await db.insert(fileAssets).values(values).returning();
   return row!;
