@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ADMIN_REQUEST_MOVES, REQUEST_STATUSES } from '../src/contracts/requests';
 import { admin, Browser, createHarness, type Harness } from './helpers';
-import { buyer, inDays, newRequest, privateFile, quotationInput, submit, WEB } from './work';
+import { buyer, inDays, newRequest, privateFile, quotationInput, submit, WEB, settle } from './work';
 
 let harness: Harness;
 beforeAll(async () => {
@@ -17,6 +17,7 @@ const ordersFor = (ref: string) => harness.sql<{ id: string; type: string; total
 /** A submitted request with a sent quotation. */
 async function quoted(amountPaise = 1_200_000, discountPaise = 100_000) {
   const owner = await admin(harness);
+  await owner.browser.post('/admin/service-areas', { pinCode: '530001', city: 'Visakhapatnam', chargePaise: 15_000 });
   const b = await buyer(harness);
   const made = (await submit(b, newRequest())).body.data;
   const ref = made.request.ref as string;
@@ -295,6 +296,8 @@ describe('the request status machine', () => {
   it('moves the custom order along the order steps, and only the admin cancels it', async () => {
     const { owner, b, ref } = await quoted();
     await accept(b, ref);
+    expect((await owner.post(`/admin/orders/${ref}/status`, { toStatus: 'confirmed' })).status).toBe(409);
+    await settle(owner, ref, 100_000);
     for (const toStatus of ['confirmed', 'in_production', 'quality_check', 'ready_for_delivery', 'out_for_delivery', 'delivered']) {
       expect((await owner.post(`/admin/orders/${ref}/status`, { toStatus })).status, toStatus).toBe(200);
     }

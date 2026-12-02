@@ -203,7 +203,7 @@ describe('delivery areas', () => {
     expect((await visitor.get('/service-areas/check?pin=530001')).body.data).toEqual({ pinCode: '530001', serviceable: true, city: 'Visakhapatnam', deliveryChargePaise: 15000, message: null });
     const off = (await visitor.get('/service-areas/check?pin=530002')).body.data;
     expect(off).toMatchObject({ serviceable: false, deliveryChargePaise: null });
-    expect(off.message).toContain('Visakhapatnam and Anakapalli');
+    expect(off.message).toContain('delivery charge');
     expect((await visitor.get('/service-areas/check?pin=999999')).body.data.serviceable).toBe(false);
     for (const pin of ['12345', 'abcdef', '0123456', '']) expect((await visitor.get(`/service-areas/check?pin=${pin}`)).status, pin).toBe(400);
 

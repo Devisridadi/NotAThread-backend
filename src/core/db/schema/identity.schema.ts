@@ -85,13 +85,18 @@ export const addresses = pgTable(
     city: text('city').notNull(),
     state: text('state').notNull(),
     pinCode: text('pin_code').notNull(),
+    countryCode: text('country_code').notNull().default('IN'),
     isDefault: boolean('is_default').notNull().default(false),
     ...timestamps(),
   },
   (t) => [
     index('addresses_user_idx').on(t.userId),
     uniqueIndex('addresses_one_default_key').on(t.userId).where(sql`${t.isDefault}`),
-    check('addresses_pin_check', sql`${t.pinCode} ~ '^[1-9][0-9]{5}$'`),
+    check(
+      'addresses_pin_check',
+      sql`(${t.countryCode} = 'IN' and ${t.pinCode} ~ '^[1-9][0-9]{5}$') or (${t.countryCode} <> 'IN' and ${t.pinCode} ~ '^[A-Z0-9 -]{0,12}$')`,
+    ),
+    check('addresses_country_check', sql`${t.countryCode} ~ '^[A-Z]{2}$'`),
     check('addresses_phone_check', sql`${t.phoneE164} ~ '^\\+[1-9][0-9]{7,14}$'`),
   ],
 );

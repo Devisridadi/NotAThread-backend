@@ -15,6 +15,7 @@ export interface PriceRequest {
   userId: string;
   lines: PriceLine[];
   pinCode: string;
+  countryCode: string;
   couponCode?: string | null;
   /** Set by the admin on an order to replace the delivery charge (D17, first in line). */
   deliveryOverridePaise?: number | null;
@@ -29,6 +30,7 @@ export interface CouponResult {
 
 export interface PriceQuote {
   breakdown: PriceBreakdown;
+  /** False outside the local delivery areas: the shop adds the delivery charge after the order. */
   serviceable: boolean;
   city: string | null;
   coupon: CouponResult | null;
@@ -46,4 +48,6 @@ export interface PricingPort {
   /** Frees the offers an order used (when it is cancelled), so their limits count only live orders. */
   release(tx: Tx, orderId: string): Promise<void>;
   checkArea(pinCode: string): Promise<AreaCheck>;
+  /** Whether an address is in a local delivery area with a fixed charge. */
+  isLocal(address: { countryCode: string; pinCode: string }, tx?: Tx): Promise<boolean>;
 }

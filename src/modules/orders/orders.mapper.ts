@@ -1,4 +1,5 @@
 /** Database rows to the shapes that cross the API. Customers never get internal notes or admin reasons. */
+import { HOME_COUNTRY } from '@nat/contracts/countries';
 import type { Address, Order, OrderItem, PriceBreakdown } from '@nat/contracts/entities';
 import { CUSTOMER_CANCEL_STATUSES, type AdminOrder, type AdminOrderListItem, type DeliveryDetails, type OrderDetail, type OrderSummary } from '@nat/contracts/orders';
 import type { DeliveryRow, HistoryRow, ItemRow, NoteRow, OrderRow } from './orders.repository';
@@ -12,6 +13,12 @@ export interface PricingSnapshot {
 }
 
 const snapshotOf = (row: OrderRow) => row.pricingSnapshot as PricingSnapshot;
+
+/** Waiting for the shop to add the delivery charge. */
+export const isDeliveryPending = (row: OrderRow) => snapshotOf(row).breakdown.deliveryRule === 'to_be_quoted' && row.deliveryOverridePaise === null;
+
+/** Orders placed before other countries could order were all in India. */
+export const addressOf = (row: OrderRow): StoredAddress => ({ ...(row.addressSnapshot as StoredAddress), countryCode: (row.addressSnapshot as Partial<StoredAddress>).countryCode ?? HOME_COUNTRY });
 
 export const toItem = (row: ItemRow): OrderItem => ({
   id: row.id,
@@ -35,7 +42,8 @@ export function toOrder(row: OrderRow, items: ItemRow[]): Order {
     status: row.status,
     paymentStatus: row.paymentStatus,
     items: items.map(toItem),
-    shippingAddress: row.addressSnapshot as StoredAddress,
+    shippingAddress: addressOf(row),
+    deliveryPending: isDeliveryPending(row),
     // What was charged, as it stood when the order was placed, with any later delivery change applied.
     pricing: {
       ...snapshot.breakdown,
@@ -44,6 +52,7 @@ export function toOrder(row: OrderRow, items: ItemRow[]): Order {
       deliveryChargePaise: row.deliveryChargePaise,
       taxPaise: row.taxPaise,
       totalPaise: row.totalPaise,
+      deliveryRule: row.deliveryOverridePaise !== null ? 'admin_override' : snapshot.breakdown.deliveryRule,
     },
     paidPaise: row.paidPaise,
     // A cancelled order owes nothing.
@@ -72,11 +81,15 @@ export const toDelivery = (row: DeliveryRow | null): DeliveryDetails | null =>
       }
     : null;
 
-export const toOrderDetail = (row: OrderRow, items: ItemRow[], history: HistoryRow[], delivery: DeliveryRow | null): OrderDetail => ({
-  ...toOrder(row, items),
+export function toOrderDetail(row: OrderRow, items: ItemRow[], history: HistoryRow[], delivery: DeliveryRow | null, paymentInstructions: string | null): OrderDetail {
+  const order = toOrder(row, items);
+  return {
+  ...order,
+  paymentInstructions: order.balancePaise > 0 && !order.deliveryPending ? paymentInstructions : null,
   history: history.map((event) => ({ status: event.toStatus, at: event.createdAt.toISOString() })),
   delivery: toDelivery(delivery),
-});
+  };
+}
 
 export const toSummary = (row: OrderRow, items: ItemRow[]): OrderSummary => ({
   id: row.id,

@@ -7,6 +7,8 @@ export interface OrderEmailData {
   items: { name: string; quantity: number; lineTotalPaise: number }[];
   /** Where the order is going, on one line. */
   deliverTo: string;
+  /** The delivery charge is still to be added to the total. */
+  deliveryPending?: boolean;
   /** A page that shows the order. */
   orderUrl: string;
 }

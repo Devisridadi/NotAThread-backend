@@ -1,5 +1,6 @@
 /** Accounts, passwords, profile and addresses. The same rules check the form and the request. */
 import { z } from 'zod';
+import { HOME_COUNTRY, isCountryCode } from '../countries';
 
 export const PASSWORD_MIN_LENGTH = 8;
 export const ADMIN_PASSWORD_MIN_LENGTH = 12;
@@ -16,12 +17,22 @@ const required = (what: string, max: number) =>
 /** Optional text. An empty value means "none". */
 const optional = (max: number) => z.string().trim().max(max, `Use at most ${max} characters.`).nullish();
 
-/** An Indian mobile number, as ten digits or with +91. The result always carries +91. */
+const MOBILE_MESSAGE = 'Enter a mobile number with its country code. An Indian number has 10 digits.';
+
+/**
+ * A mobile number from anywhere: `+` and the country code, then the number. Ten digits without a `+`
+ * are an Indian number. The result always carries the country code.
+ */
 export const mobileSchema = z
-  .string({ error: 'Enter a 10-digit mobile number.' })
-  .transform((value) => value.replace(/[\s-]/g, ''))
-  .pipe(z.string().regex(/^(\+91)?[6-9]\d{9}$/, 'Enter a 10-digit mobile number.'))
-  .transform((value) => (value.startsWith('+91') ? value : `+91${value}`));
+  .string({ error: MOBILE_MESSAGE })
+  .transform((value) => value.replace(/[\s().-]/g, ''))
+  .transform((value) => (/^[6-9]\d{9}$/.test(value) ? `+91${value}` : value))
+  .pipe(
+    z
+      .string()
+      .regex(/^\+[1-9]\d{7,14}$/, MOBILE_MESSAGE)
+      .refine((value) => !value.startsWith('+91') || /^\+91[6-9]\d{9}$/.test(value), 'Enter a 10-digit Indian mobile number.'),
+  );
 
 export const emailSchema = z
   .string({ error: 'Enter your email address.' })
@@ -85,15 +96,33 @@ const addressFields = z.object({
   line2: optional(120),
   landmark: optional(120),
   city: required('the city', 60),
-  state: required('the state', 60),
+  countryCode: z.string({ error: 'Choose a country.' }).refine(isCountryCode, 'Choose a country.'),
+  /** Many countries have no states. India needs one. */
+  state: z.string().trim().max(60, 'Use at most 60 characters.'),
+  /** The PIN code in India; elsewhere the postal code, which some countries do not have. */
   pinCode: z
-    .string({ error: 'Enter a 6-digit PIN code.' })
+    .string()
     .trim()
-    .regex(/^[1-9]\d{5}$/, 'Enter a 6-digit PIN code.'),
+    .toUpperCase()
+    .max(12, 'Use at most 12 characters.')
+    .regex(/^[A-Z0-9 -]*$/, 'Use letters, numbers, spaces or hyphens.'),
   isDefault: z.boolean().optional(),
 });
 
-export const addressSchema = addressFields;
+/** What India asks of an address. Used for new addresses and for the result of a change. */
+export function addressProblems(address: { countryCode: string; state: string; pinCode: string }): { field: 'state' | 'pinCode'; message: string }[] {
+  if (address.countryCode !== HOME_COUNTRY) return [];
+  return [
+    ...(address.state ? [] : [{ field: 'state' as const, message: 'Enter the state.' }]),
+    ...(/^[1-9]\d{5}$/.test(address.pinCode) ? [] : [{ field: 'pinCode' as const, message: 'Enter a 6-digit PIN code.' }]),
+  ];
+}
+
+export const addressSchema = addressFields
+  .extend({ countryCode: addressFields.shape.countryCode.default(HOME_COUNTRY), state: addressFields.shape.state.default(''), pinCode: addressFields.shape.pinCode.default('') })
+  .superRefine((value, context) => {
+    for (const problem of addressProblems(value)) context.addIssue({ code: 'custom', path: [problem.field], message: problem.message });
+  });
 /** A change to an address: only the fields sent are changed. */
 export const addressUpdateSchema = addressFields
   .partial()

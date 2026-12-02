@@ -1,4 +1,4 @@
-// orders module: checkout, Cash on Delivery orders, cancellation, tracking and the admin's order management.
+// orders module: checkout, orders, cancellation, tracking and the admin's order management.
 import type { Router } from 'express';
 import type { Auth } from '../../core/auth/auth';
 import type { OrdersPort } from '../../core/ports/orders.port';

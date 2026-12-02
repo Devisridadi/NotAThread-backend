@@ -1,6 +1,7 @@
 /** What the admin edits: page content, business contact details, and the contact form (PRD 5.17, 5.19). */
 import { z } from 'zod';
 import type { IsoDateTime, Uuid } from '../entities';
+import { mobileSchema } from '../identity/schemas';
 import type { LandingSectionKey, SiteSettings } from './landing';
 
 export const STORY_MIN_PICTURES = 6;
@@ -165,6 +166,8 @@ export const settingsSchema = z.object({
     .pipe(z.union([z.literal(''), z.string().regex(/^https:\/\/(www\.)?instagram\.com\/[A-Za-z0-9._]+\/?$/, 'Use the full profile link, such as https://www.instagram.com/yourname')]))
     .transform((value) => value || null),
   adminNotifyEmail: optionalEmail,
+  /** How a customer pays the shop directly (UPI, bank account, PayPal). Shown only on an order with money due. */
+  paymentInstructions: z.string().trim().max(2000, 'Use at most 2000 characters.').default(''),
   alerts: z.object({ newOrder: z.boolean(), newRequest: z.boolean(), contactForm: z.boolean(), lowStock: z.boolean() }),
   showStockNumbers: z.boolean(),
   lowStockDefault: z.number({ error: 'Use a whole number, 0 or more.' }).int('Use a whole number, 0 or more.').min(0, 'Use a whole number, 0 or more.').max(10_000),
@@ -172,6 +175,7 @@ export const settingsSchema = z.object({
 
 export interface StoreSettings extends SiteSettings {
   adminNotifyEmail: string | null;
+  paymentInstructions: string;
   alerts: { newOrder: boolean; newRequest: boolean; contactForm: boolean; lowStock: boolean };
   showStockNumbers: boolean;
   lowStockDefault: number;
@@ -182,7 +186,12 @@ export interface StoreSettings extends SiteSettings {
 export const contactSchema = z.object({
   name: text(80, 'Enter your name.'),
   email: z.string({ error: 'Enter your email address.' }).trim().toLowerCase().pipe(z.email('Enter a valid email address.').max(254)),
-  mobile: optionalMobile,
+  mobile: z
+    .string()
+    .trim()
+    .nullish()
+    .transform((value) => value || null)
+    .pipe(mobileSchema.nullable()),
   message: z.string({ error: 'Write your message.' }).trim().min(10, 'Write at least 10 characters.').max(2000, 'Use at most 2000 characters.'),
   /** A box people never see. A program that fills it in is ignored. */
   website: z.string().max(200).default(''),

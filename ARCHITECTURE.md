@@ -52,7 +52,7 @@
 | Email | Nodemailer | 10 |
 | File storage | Cloudflare R2 via `@aws-sdk/client-s3` | 3 |
 | Image processing | sharp | 0.34 |
-| PDF receipts | pdfkit | pin at scaffold |
+| PDF receipts | pdfkit | 0.21.0 |
 | Logging | pino | 10.4.0 |
 | Security middleware | helmet, express-rate-limit | 8.3.0 / 8.7.5 |
 | Error monitoring | Sentry (web + api + worker) | pin at scaffold |
@@ -65,6 +65,7 @@
 - **Nodemailer 10**, not 7: version 7 has high-severity security advisories.
 - **`arctic` is not used:** it is no longer maintained.
 - **TanStack Query and React Hook Form are not added yet.** The account screens read data in server components and send changes through a small API client (`shared/lib/api-client.ts`), checked with the contracts Zod schemas. Add the two libraries when lists and polling are connected.
+- **Tasks 13 to 18 (3 December 2026):** pages that must stay fresh poll with small components (notifications every 45 s, open orders and requests every 60 s); TanStack Query was not needed. Added tables `request_events`, the column `email_deliveries.sealed_payload` and the report views `rpt_refunds_daily`, `rpt_sales_orders`, `rpt_attention`, `rpt_customer_totals` and `rpt_audit_log`. Decisions are in `OTHER_FEATURES_PROGRESS.md`.
 - Tests: Vitest and Supertest against a local PostgreSQL test database (no Docker, so no Testcontainers yet). ESLint (with `jsx-a11y` and `boundaries`) is not set up; `dependency-cruiser` checks boundaries.
 
 ## 0.3 Repository layout
@@ -355,7 +356,7 @@ Names, types and meaning only — **no values**. Validated at boot with Zod (`co
 | `EMAIL_FROM` | string | sender, e.g. `Not a Thread <orders@...>` |
 | `EMAIL_DEV_MODE` | `file \| console` | outside production without `SMTP_HOST`: where emails go instead (default `file`) |
 | `EMAIL_DEV_DIR` | path | folder for those files (default `.local/emails`) |
-| `ADMIN_NOTIFY_EMAIL` | email (optional) | receives new-order alerts; without it only the customer is emailed |
+| `ADMIN_NOTIFY_EMAIL` | email (optional) | receives the shop’s alert emails until an alert address is saved in the admin settings |
 | `STORAGE_DRIVER` | `local \| r2` | where pictures are kept (default `local`) |
 | `STORAGE_LOCAL_DIR` | path | folder for `local` storage (default `.local/storage`) |
 | `S3_ENDPOINT` / `S3_REGION` | url / string | R2 endpoint; region `auto` (required with `r2`, except the region) |
@@ -363,7 +364,7 @@ Names, types and meaning only — **no values**. Validated at boot with Zod (`co
 | `S3_BUCKET_PUBLIC` / `S3_BUCKET_PRIVATE` | string | bucket names (required with `r2`) |
 | `PUBLIC_ASSET_BASE_URL` | url or path | where public pictures are served from (default `/api/v1/assets`, the API's own path) |
 | `UPLOAD_MAX_BYTES` | number | largest picture, default 5 MB (D9) |
-| `UPLOAD_MAX_FILES_REQUEST` / `UPLOAD_MAX_FILES_REVIEW` | number | default 5 / 3; added with the custom-order and review work |
+| `UPLOAD_MAX_FILES_REQUEST` / `UPLOAD_MAX_FILES_REVIEW` | not used | the limits of 5 and 3 photos (D9) are fixed in the contracts |
 | `WEB_REVALIDATE_URL` / `REVALIDATE_SECRET` | url / secret | API → web cache refresh call; set both or neither |
 | `LOG_LEVEL` | `debug \| info \| warn \| error` | pino level |
 | `SENTRY_DSN` | string (optional) | error reporting |

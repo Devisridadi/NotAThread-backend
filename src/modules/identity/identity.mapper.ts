@@ -25,5 +25,6 @@ export const toAddress = (row: AddressRow): Address => ({
   city: row.city,
   state: row.state,
   pinCode: row.pinCode,
+  countryCode: row.countryCode,
   isDefault: row.isDefault,
 });

@@ -104,7 +104,7 @@ describe('input rules', () => {
     for (const value of ['9876543210', '+919876543210', '98765 43210', '98765-43210']) {
       expect(mobileSchema.parse(value)).toBe('+919876543210');
     }
-    for (const value of ['1234567890', '98765', '+449876543210', 'abcdefghij']) {
+    for (const value of ['1234567890', '98765', '+915876543210', '+1234', 'abcdefghij']) {
       expect(mobileSchema.safeParse(value).success).toBe(false);
     }
   });

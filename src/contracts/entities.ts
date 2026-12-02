@@ -25,7 +25,8 @@ export interface User {
 export interface Address {
   id: Uuid; label: string; recipientName: string; phoneE164: string;
   line1: string; line2: string | null; landmark: string | null;
-  city: string; state: string; pinCode: string; isDefault: boolean;
+  /** `state` and `pinCode` (the postal code) are empty where a country has none. */
+  city: string; state: string; pinCode: string; countryCode: string; isDefault: boolean;
 }
 
 export interface FileRef {
@@ -83,6 +84,8 @@ export interface OrderItem {
 export interface Order {
   id: Uuid; ref: string; type: OrderType; userId: Uuid; status: OrderStatus; paymentStatus: PaymentStatus;
   items: OrderItem[]; shippingAddress: Omit<Address, 'id' | 'isDefault' | 'label'>;
+  /** True while the shop has still to add the delivery charge: the total does not include it yet. */
+  deliveryPending: boolean;
   pricing: PriceBreakdown; paidPaise: Paise; balancePaise: Paise; refundedPaise: Paise;
   customOrderId: Uuid | null; quotationVersionId: Uuid | null;
   placedAt: IsoDateTime; productionStartedAt: IsoDateTime | null; deliveredAt: IsoDateTime | null;

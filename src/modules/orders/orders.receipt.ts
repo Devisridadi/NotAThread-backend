@@ -4,6 +4,7 @@
  */
 import { createHash } from 'node:crypto';
 import PDFDocument from 'pdfkit';
+import { localityLine } from '@nat/contracts/countries';
 import type { PrivateFileUrl } from '@nat/contracts/files';
 import type { Database } from '../../core/db/database';
 import type { PaymentsPort, Statement } from '../../core/ports/payments.port';
@@ -41,12 +42,12 @@ function describe(row: repository.OrderRow, items: repository.ItemRow[], stateme
     ref: order.ref,
     placedOn: day(order.placedAt),
     status: order.status === 'cancelled' ? 'Cancelled' : order.status === 'delivered' ? `Delivered${order.deliveredAt ? ` ${day(order.deliveredAt)}` : ''}` : 'Open',
-    billTo: [address.recipientName, [address.line1, address.line2, address.landmark].filter(Boolean).join(', '), `${address.city}, ${address.state} ${address.pinCode}`],
+    billTo: [address.recipientName, [address.line1, address.line2, address.landmark].filter(Boolean).join(', '), localityLine(address)],
     items: order.items.map((item) => ({ name: item.nameSnapshot, detail: item.variantSnapshot, quantity: item.quantity, totalPaise: item.lineTotalPaise })),
     totals: [
       { label: 'Subtotal', value: rupees(pricing.subtotalPaise) },
       ...(pricing.discountPaise > 0 ? [{ label: 'Discount', value: `- ${rupees(pricing.discountPaise)}` }] : []),
-      { label: 'Delivery', value: rupees(pricing.deliveryChargePaise) },
+      { label: 'Delivery', value: order.deliveryPending ? 'To be added' : rupees(pricing.deliveryChargePaise) },
       { label: 'Total', value: rupees(pricing.totalPaise), strong: true },
       { label: 'Received', value: rupees(order.paidPaise) },
       ...(order.refundedPaise > 0 ? [{ label: 'Paid back', value: rupees(order.refundedPaise) }] : []),

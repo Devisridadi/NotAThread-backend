@@ -1,6 +1,7 @@
-/** Checkout and Cash on Delivery orders, as the customer sees them. */
+/** Checkout and orders, as the customer sees them. */
 import { createHash } from 'node:crypto';
 import type { CartLine } from '@nat/contracts/cart';
+import { localityLine } from '@nat/contracts/countries';
 import type { Address, AppliedPromotion } from '@nat/contracts/entities';
 import { CUSTOMER_CANCEL_STATUSES, type CheckoutQuote, type OrderDetail, type OrderSummary } from '@nat/contracts/orders';
 import { paymentStatusOf } from '@nat/contracts/payments';
@@ -11,7 +12,7 @@ import type { Audit, RequestContext } from '../../core/audit/audit';
 import { lineOf } from '../../core/cart-line';
 import type { Sealer } from '../../core/crypto/crypto';
 import type { AlertsPort } from '../../core/ports/alerts.port';
-import type { Database, Tx } from '../../core/db/database';
+import type { Database, Db, Tx } from '../../core/db/database';
 import { AppError, notFound } from '../../core/errors/app-error';
 import * as idempotency from '../../core/idempotency/idempotency';
 import type { CartPort, CartRow } from '../../core/ports/cart.port';
@@ -25,9 +26,10 @@ import type { PricingPort, PriceQuote } from '../../core/ports/pricing.port';
 import { QUEUES } from '../../core/queue/jobs';
 import type { Queue } from '../../core/queue/queue';
 import type { Storage } from '../../core/storage/storage';
+import { getSetting } from '../../core/settings/settings';
 import { createReceipts } from './orders.receipt';
 import * as repository from './orders.repository';
-import { toOrderDetail, toSummary, type PricingSnapshot, type StoredAddress } from './orders.mapper';
+import { isDeliveryPending, toOrderDetail, toSummary, type PricingSnapshot, type StoredAddress } from './orders.mapper';
 
 export const QUOTE_SECONDS = 15 * 60;
 const PLACE_ROUTE = 'POST /orders';
@@ -55,6 +57,7 @@ export interface OrdersDeps {
 interface QuoteToken {
   userId: string;
   totalPaise: number;
+  deliveryPending: boolean;
 }
 
 interface Gathered {
@@ -76,8 +79,10 @@ interface Assembled {
   fatal: AppError | null;
 }
 
-const oneLine = (address: StoredAddress) =>
-  [address.line1, address.line2, address.landmark, address.city, address.pinCode].filter(Boolean).join(', ');
+const oneLine = (address: StoredAddress) => [address.line1, address.line2, address.landmark, localityLine(address)].filter(Boolean).join(', ');
+
+/** The shop's own words on how to pay it directly, or nothing while it has not written them. */
+const paymentHelp = async (db: Db) => (await getSetting<{ paymentInstructions?: string }>(db, 'shop'))?.paymentInstructions || null;
 
 export const priceChanged = () =>
   new AppError(409, 'PRICE_CHANGED', 'The prices or delivery charge changed. Please check your order again.');
@@ -110,6 +115,7 @@ export function createOrdersService(deps: OrdersDeps) {
       {
         userId,
         pinCode: address.pinCode,
+        countryCode: address.countryCode,
         couponCode,
         lines: lines.map((line) => {
           const variant = variants.find((item) => item.variantId === line.variantId)!;
@@ -133,7 +139,6 @@ export function createOrdersService(deps: OrdersDeps) {
         fail(new AppError(409, 'OUT_OF_STOCK', `Only ${line.availableQuantity} left of ${line.name}.`, [{ field: `variants.${line.variantId}`, issue: `max_available_${line.availableQuantity}` }]));
       }
     }
-    if (!quote.serviceable) fail(new AppError(422, 'AREA_NOT_SERVICEABLE', quote.notServiceableMessage ?? 'We do not deliver to this PIN code yet.'));
     if (!mobile) fail(new AppError(422, 'MOBILE_REQUIRED', 'Add your mobile number in your account before ordering.'));
     if (quote.coupon && !quote.coupon.valid) fail(new AppError(422, 'COUPON_INVALID', quote.coupon.message ?? 'That code is not valid.'));
     return { lines, variants, address, mobile, quote, problems, fatal };
@@ -145,13 +150,15 @@ export function createOrdersService(deps: OrdersDeps) {
     return {
       lines: found.lines,
       pricing: found.quote.breakdown,
-      serviceable: found.quote.serviceable,
-      notServiceableMessage: found.quote.notServiceableMessage,
+      deliveryPending: !found.quote.serviceable,
+      deliveryMessage: found.quote.notServiceableMessage,
       coupon: found.quote.coupon,
       mobileRequired: found.mobile === null,
       problems: found.problems,
       canPlace,
-      quoteToken: canPlace ? deps.quoteSealer.seal({ userId, totalPaise: found.quote.breakdown.totalPaise } satisfies QuoteToken, QUOTE_SECONDS) : null,
+      quoteToken: canPlace
+        ? deps.quoteSealer.seal({ userId, totalPaise: found.quote.breakdown.totalPaise, deliveryPending: !found.quote.serviceable } satisfies QuoteToken, QUOTE_SECONDS)
+        : null,
     };
   }
 
@@ -160,7 +167,7 @@ export function createOrdersService(deps: OrdersDeps) {
     const items = await repository.itemsOf(db, [row.id]);
     const history = await repository.historyOf(db, row.id);
     const delivery = await repository.deliveryOf(db, row.id);
-    return toOrderDetail(row, items, history, delivery);
+    return toOrderDetail(row, items, history, delivery, await paymentHelp(db));
   }
 
   /** Puts a cancelled order's pieces and offers back. Shared by the customer's and the admin's cancel. */
@@ -271,7 +278,8 @@ export function createOrdersService(deps: OrdersDeps) {
         if (found.fatal) throw found.fatal;
         // The customer confirms what they saw: if the total moved since, they must look again.
         const token = deps.quoteSealer.open<QuoteToken>(input.quoteToken);
-        if (!token || token.userId !== userId || token.totalPaise !== found.quote.breakdown.totalPaise) throw priceChanged();
+        const deliveryPending = !found.quote.serviceable;
+        if (!token || token.userId !== userId || token.totalPaise !== found.quote.breakdown.totalPaise || token.deliveryPending !== deliveryPending) throw priceChanged();
 
         const { breakdown } = found.quote;
         const placedAt = new Date();
@@ -284,6 +292,7 @@ export function createOrdersService(deps: OrdersDeps) {
           city: found.address.city,
           state: found.address.state,
           pinCode: found.address.pinCode,
+          countryCode: found.address.countryCode,
         };
         const order = await repository.insertOrder(tx.db, {
           userId,
@@ -337,7 +346,7 @@ export function createOrdersService(deps: OrdersDeps) {
 
         await pricing.redeem(tx, { orderId: order.id, userId, applied: breakdown.appliedPromotions as AppliedPromotion[] });
         await queueReceipt(tx, order.id);
-        await notifications.notify(tx, { userId, type: 'order_status', title: 'Order placed', body: `We have received order ${order.ref}.`, linkPath: pathOf(order) });
+        await notifications.notify(tx, { userId, type: 'order_status', title: 'Order placed', body: `We have received order ${order.ref}. ${deliveryPending ? 'We will add the delivery charge and tell you the total.' : 'Pay for it so that we can confirm it.'}`, linkPath: pathOf(order) });
         await cart.clear(tx, userId, gathered.rows.map((row) => row.lineId));
         await audit.record(
           tx,
@@ -347,7 +356,7 @@ export function createOrdersService(deps: OrdersDeps) {
             action: 'order.placed',
             entityType: 'order',
             entityId: order.id,
-            after: { ref: order.ref, totalPaise: order.totalPaise, items: items.length, paymentMethod: 'cod' },
+            after: { ref: order.ref, totalPaise: order.totalPaise, items: items.length, deliveryPending },
           },
           context,
         );
@@ -358,6 +367,7 @@ export function createOrdersService(deps: OrdersDeps) {
           totalPaise: order.totalPaise,
           items: items.map((item) => ({ name: item.nameSnapshot, quantity: item.quantity, lineTotalPaise: item.lineTotalPaise })),
           deliverTo: `${stored.recipientName}, ${oneLine(stored)}`,
+          deliveryPending,
         };
         if (person) {
           await notifications.queueEmail(tx, {
@@ -378,7 +388,7 @@ export function createOrdersService(deps: OrdersDeps) {
           });
         }
 
-        const body = toOrderDetail(order, items, await repository.historyOf(tx.db, order.id), null);
+        const body = toOrderDetail(order, items, await repository.historyOf(tx.db, order.id), null, await paymentHelp(tx.db));
         await idempotency.finish(tx.db, { userId, route: PLACE_ROUTE, key: idempotencyKey, status: 201, body });
         return { status: 201, body };
       });
@@ -391,6 +401,7 @@ export function createOrdersService(deps: OrdersDeps) {
       const items = await repository.itemsOf(database.db, ids);
       const history = await repository.historiesOf(database.db, ids);
       const deliveries = await repository.deliveriesOf(database.db, ids);
+      const instructions = await paymentHelp(database.db);
       return {
         total,
         items: rows.map((row) =>
@@ -399,6 +410,7 @@ export function createOrdersService(deps: OrdersDeps) {
             items.filter((item) => item.orderId === row.id),
             history.filter((item) => item.orderId === row.id),
             deliveries.find((item) => item.orderId === row.id) ?? null,
+            instructions,
           ),
         ),
       };
@@ -459,7 +471,9 @@ export function createOrdersService(deps: OrdersDeps) {
       },
       async saveTotals(tx: Tx, orderId: string, totals: { paidPaise: number; refundedPaise: number }) {
         const row = (await repository.findOrder(tx.db, repository.byIdOrRef(orderId)))!;
-        await repository.updateOrder(tx.db, orderId, { ...totals, paymentStatus: paymentStatusOf(row.totalPaise, totals.paidPaise, totals.refundedPaise) });
+        const status = paymentStatusOf(row.totalPaise, totals.paidPaise, totals.refundedPaise);
+        // The pieces may be covered while the delivery charge is still to come: that is not paid in full.
+        await repository.updateOrder(tx.db, orderId, { ...totals, paymentStatus: status === 'paid' && isDeliveryPending(row) ? 'partially_paid' : status });
         await queueReceipt(tx, orderId);
       },
       async refsById(ids: string[]) {
@@ -470,16 +484,17 @@ export function createOrdersService(deps: OrdersDeps) {
       },
       async createFromQuotation(tx: Tx, input: QuotationOrder) {
         const totalPaise = input.amountPaise - input.discountPaise;
+        // Locally the quoted price is the whole price. Further away the delivery charge is added to it.
+        const local = await pricing.isLocal(input.address, tx);
         const placedAt = new Date();
         const breakdown = {
           subtotalPaise: input.amountPaise,
           discountPaise: input.discountPaise,
-          // The quoted price is the whole price; the admin may still change the delivery charge with a reason.
           deliveryChargePaise: 0,
           taxPaise: 0,
           totalPaise,
           appliedPromotions: [],
-          deliveryRule: 'quotation',
+          deliveryRule: local ? 'quotation' : 'to_be_quoted',
         };
         const order = await repository.insertOrder(tx.db, {
           ref: input.ref,

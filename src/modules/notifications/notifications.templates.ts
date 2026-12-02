@@ -19,12 +19,13 @@ export function subjectFor(request: EmailContent): string {
   return 'ref' in request.data ? `${subject}: ${request.data.ref}` : subject;
 }
 
-function orderLines(data: { items: { name: string; quantity: number; lineTotalPaise: number }[]; totalPaise: number }) {
+function orderLines(data: { items: { name: string; quantity: number; lineTotalPaise: number }[]; totalPaise: number; deliveryPending?: boolean }) {
   const text = data.items.map((item) => `- ${item.name} x ${item.quantity}: ${rupees(item.lineTotalPaise)}`).join('\n');
   const html = data.items
     .map((item) => `<li>${escape(item.name)} &times; ${item.quantity}: ${escape(rupees(item.lineTotalPaise))}</li>`)
     .join('');
-  return { text: `${text}\nTotal to pay on delivery: ${rupees(data.totalPaise)}`, html: `<ul>${html}</ul><p><strong>Total to pay on delivery: ${escape(rupees(data.totalPaise))}</strong></p>` };
+  const total = `${data.deliveryPending ? 'Total before delivery' : 'Total'}: ${rupees(data.totalPaise)}`;
+  return { text: `${text}\n${total}`, html: `<ul>${html}</ul><p><strong>${escape(total)}</strong></p>` };
 }
 
 /** A heading, a few lines and one link. */
@@ -66,12 +67,15 @@ export function render(request: EmailContent): { subject: string; text: string; 
     case 'order_placed': {
       const { name, ref, deliverTo, orderUrl } = named.data;
       const lines = orderLines(named.data);
+      const pay = named.data.deliveryPending
+        ? 'We will work out the delivery charge and tell you the new total. Please pay after that.'
+        : 'Please pay for your order: we confirm it once the payment reaches us.';
       return {
         subject,
-        text: `Hello ${name},\n\nThank you. We have received order ${ref}.\n\n${lines.text}\n\nDelivery to: ${deliverTo}\nYou pay in cash when it arrives.\n\nSee your order: ${orderUrl}\n\nNot a Thread`,
+        text: `Hello ${name},\n\nThank you. We have received order ${ref}.\n\n${lines.text}\n\nDelivery to: ${deliverTo}\n${pay}\n\nSee your order: ${orderUrl}\n\nNot a Thread`,
         html:
           `<p>Hello ${escape(name)},</p><p>Thank you. We have received order <strong>${escape(ref)}</strong>.</p>${lines.html}` +
-          `<p>Delivery to: ${escape(deliverTo)}<br>You pay in cash when it arrives.</p>` +
+          `<p>Delivery to: ${escape(deliverTo)}<br>${pay}</p>` +
           `<p><a href="${escape(orderUrl)}">See your order</a></p><p>Not a Thread</p>`,
       };
     }

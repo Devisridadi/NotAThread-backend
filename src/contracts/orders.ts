@@ -1,4 +1,4 @@
-/** Checkout, Cash on Delivery orders, tracking, and the admin's order management. */
+/** Checkout, orders (paid before they are confirmed), tracking, and the admin's order management. */
 import { z } from 'zod';
 import type { Address, AppliedPromotion, IsoDateTime, Order, PriceBreakdown, Uuid } from './entities';
 import type { CartLine } from './cart';
@@ -23,6 +23,17 @@ export const ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   cancelled: [],
 };
 
+/**
+ * Why an order cannot be confirmed yet, or null when it can. A regular order is paid in full first; a
+ * custom order needs at least an advance. The delivery charge must be known.
+ */
+export function confirmationBlock(order: { type: OrderType; deliveryPending: boolean; totalPaise: number; paidPaise: number; refundedPaise: number }): string | null {
+  if (order.deliveryPending) return 'Add the delivery charge before confirming this order.';
+  const received = order.paidPaise - order.refundedPaise;
+  if (order.type === 'custom') return received > 0 || order.totalPaise === 0 ? null : 'Record an advance or the payment before confirming this order.';
+  return received >= order.totalPaise ? null : 'Record the full payment before confirming this order.';
+}
+
 /** A customer may cancel only before production starts (D15). */
 export const CUSTOMER_CANCEL_STATUSES: readonly OrderStatus[] = ['placed', 'confirmed'];
 export const FINAL_STATUSES: readonly OrderStatus[] = ['delivered', 'cancelled'];
@@ -41,7 +52,6 @@ export const placeOrderSchema = z.object({
   addressId: z.uuid({ error: 'Choose a delivery address.' }),
   couponCode: z.string().trim().max(24).nullish().transform((value) => value || null),
   quoteToken: z.string().min(10).max(2000),
-  paymentMethod: z.literal('cod', { error: 'Only Cash on Delivery is available.' }),
   note: optionalText(300),
 });
 
@@ -56,8 +66,10 @@ export interface CouponResult {
 export interface CheckoutQuote {
   lines: CartLine[];
   pricing: PriceBreakdown;
-  serviceable: boolean;
-  notServiceableMessage: string | null;
+  /** True outside the local delivery areas: the order is placed first and the shop adds the charge. */
+  deliveryPending: boolean;
+  /** What to tell that customer. Null when the delivery charge is already known. */
+  deliveryMessage: string | null;
   coupon: CouponResult | null;
   /** True for a customer who signed in with Google and has not added a mobile number (D11). */
   mobileRequired: boolean;
@@ -86,6 +98,8 @@ export interface DeliveryDetails {
 export interface OrderDetail extends Order {
   history: OrderEvent[];
   delivery: DeliveryDetails | null;
+  /** How to pay the shop directly, while money is due and the total is final. Null when the shop has not written it. */
+  paymentInstructions: string | null;
 }
 
 export interface OrderSummary {

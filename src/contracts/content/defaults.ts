@@ -13,7 +13,7 @@ export const DEFAULT_LANDING: LandingSaved = {
   hero: {
     tagline: 'Not Just a Thread, It’s Your Story.',
     ctaLabel: 'Explore Collections',
-    highlights: ['Handmade with Care', 'Premium Quality', 'Local Delivery'],
+    highlights: ['Handmade with Care', 'Premium Quality', 'Worldwide Shipping'],
   },
   headings: {
     collections: {
@@ -103,6 +103,7 @@ export const DEFAULT_SITE: SiteSettings = {
 export const DEFAULT_SETTINGS: StoreSettings = {
   ...DEFAULT_SITE,
   adminNotifyEmail: null,
+  paymentInstructions: '',
   alerts: { newOrder: true, newRequest: true, contactForm: true, lowStock: true },
   showStockNumbers: false,
   lowStockDefault: 3,

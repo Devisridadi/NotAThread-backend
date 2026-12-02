@@ -1,9 +1,9 @@
 /** A customer's saved addresses. Someone else's address answers "not found". */
 import type { Address } from '@nat/contracts/entities';
-import { ADDRESS_LIMIT, type addressSchema, type addressUpdateSchema } from '@nat/contracts/identity/schemas';
+import { ADDRESS_LIMIT, addressProblems, type addressSchema, type addressUpdateSchema } from '@nat/contracts/identity/schemas';
 import type { z } from 'zod';
 import type { Database, Db } from '../../core/db/database';
-import { conflict, notFound } from '../../core/errors/app-error';
+import { conflict, invalid, notFound } from '../../core/errors/app-error';
 import { toAddress } from './identity.mapper';
 import * as repository from './identity.repository';
 
@@ -52,6 +52,7 @@ export function createAddressService(database: Database) {
           city: input.city,
           state: input.state,
           pinCode: input.pinCode,
+          countryCode: input.countryCode,
           isDefault,
         });
         return toAddress(row);
@@ -62,6 +63,9 @@ export function createAddressService(database: Database) {
       return change(userId, async (db) => {
         const current = await requireOwn(db, id, userId);
         const { phone, line2, landmark, isDefault, ...rest } = input;
+        // Only some fields may have been sent, so the rules are checked on the address as it will be.
+        const problems = addressProblems({ countryCode: input.countryCode ?? current.countryCode, state: input.state ?? current.state, pinCode: input.pinCode ?? current.pinCode });
+        if (problems[0]) throw invalid(problems[0].message, problems.map((item) => ({ field: item.field, issue: item.message })));
         const makeDefault = isDefault === true && !current.isDefault;
         if (makeDefault) await repository.clearDefaultAddress(db, userId);
         const row = await repository.updateAddress(db, id, userId, {

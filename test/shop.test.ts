@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ORDER_TRANSITIONS } from '../src/contracts/orders';
 import { admin, Browser, createHarness, customer, publicFile, type Harness } from './helpers';
+import { settle } from './work';
 
 let harness: Harness;
 beforeAll(async () => {
@@ -209,7 +210,7 @@ describe('checkout quote', () => {
     await addToCart(b.browser, variant, 2);
     const quote = await quoteOf(b);
     expect(quote.pricing).toMatchObject({ subtotalPaise: 240000, discountPaise: 0, deliveryChargePaise: 15000, totalPaise: 255000, deliveryRule: 'area_charge' });
-    expect(quote).toMatchObject({ serviceable: true, canPlace: true, mobileRequired: false, problems: [] });
+    expect(quote).toMatchObject({ deliveryPending: false, deliveryMessage: null, canPlace: true, mobileRequired: false, problems: [] });
     expect(quote.quoteToken).toEqual(expect.any(String));
   });
 
@@ -229,8 +230,8 @@ describe('checkout quote', () => {
     const far = await buyer('999999');
     await addToCart(far.browser, variant, 1);
     const area = await quoteOf(far);
-    expect(area).toMatchObject({ serviceable: false, canPlace: false });
-    expect(area.notServiceableMessage).toContain('Visakhapatnam and Anakapalli');
+    expect(area).toMatchObject({ deliveryPending: true, canPlace: true });
+    expect(area.deliveryMessage).toContain('delivery charge');
 
     const noMobile = await buyer();
     await addToCart(noMobile.browser, variant, 1);
@@ -312,7 +313,7 @@ describe('placing an order', () => {
       },
     });
     expect(mail.subject).toBe('We have received your order: NAT-ORD-000001');
-    expect(mail.text).toContain('pay in cash');
+    expect(mail.text).toContain('Please pay for your order');
     expect(mail.html).not.toContain('<script');
     expect(mail.html).not.toContain('<b>A</b>');
   });
@@ -338,7 +339,7 @@ describe('placing an order', () => {
     expect(fresh.body.data.pricing.subtotalPaise).toBe(150000);
   });
 
-  it('refuses a tampered, borrowed or missing quote and a wrong payment method', async () => {
+  it('refuses a tampered, borrowed or missing quote', async () => {
     const { variant } = await shop();
     const a = await buyer();
     const c = await buyer();
@@ -348,18 +349,12 @@ describe('placing an order', () => {
     expect((await place(c, { quoteToken: mine })).status).toBe(409);
     expect((await place(a, { quoteToken: `${mine.slice(0, 30)}${mine[30] === 'A' ? 'B' : 'A'}${mine.slice(31)}` })).status).toBe(409);
     expect((await place(a, { quoteToken: 'x'.repeat(20) })).status).toBe(409);
-    expect((await place(a, { paymentMethod: 'razorpay' })).status).toBe(400);
     expect((await place(a, { quoteToken: undefined })).status).toBe(400);
     expect(await harness.sql('SELECT 1 FROM orders')).toHaveLength(0);
   });
 
-  it('stops for an area that is not served, a missing mobile number and a bad coupon', async () => {
+  it('stops for a missing mobile number and a bad coupon', async () => {
     const { variant } = await shop();
-    const far = await buyer('999999');
-    await addToCart(far.browser, variant, 1);
-    const area = await place(far);
-    expect(area.status).toBe(422);
-    expect(area.body.error.code).toBe('AREA_NOT_SERVICEABLE');
     const noMobile = await buyer();
     await addToCart(noMobile.browser, variant, 1);
     await harness.sql('UPDATE users SET mobile_e164 = NULL WHERE id = $1', [noMobile.user.id]);
@@ -497,6 +492,7 @@ describe('customer orders', () => {
   it('never shows internal notes or admin reasons, and follows the status as it moves', async () => {
     const { b, ref, owner } = await placed();
     await owner.post(`/admin/orders/${ref}/notes`, { body: 'Customer is picky about colours' });
+    await settle(owner, ref);
     await owner.post(`/admin/orders/${ref}/status`, { toStatus: 'confirmed', reason: 'Called and checked the address' });
     const detail = (await b.browser.get(`/orders/${ref}`)).body.data;
     expect(detail.status).toBe('confirmed');
@@ -510,6 +506,7 @@ describe('customer orders', () => {
   it('can be cancelled while placed or confirmed, once, and the stock comes back once', async () => {
     const { b, ref, variant, owner } = await placed();
     expect(await stockOf(variant)).toBe(3);
+    await settle(owner, ref);
     await owner.post(`/admin/orders/${ref}/status`, { toStatus: 'confirmed' });
     const cancelled = await b.browser.post(`/orders/${ref}/cancel`, { reason: 'Changed my mind' });
     expect(cancelled.status).toBe(200);
@@ -526,6 +523,7 @@ describe('customer orders', () => {
 
   it('cannot be cancelled by the customer once production has started', async () => {
     const { b, ref, variant, owner } = await placed();
+    await settle(owner, ref);
     for (const next of ['confirmed', 'in_production']) await owner.post(`/admin/orders/${ref}/status`, { toStatus: next });
     const refused = await b.browser.post(`/orders/${ref}/cancel`, {});
     expect(refused.status).toBe(409);
@@ -536,6 +534,7 @@ describe('customer orders', () => {
 
   it('survives a cancel and a status change at the same moment', async () => {
     const { b, ref, variant, owner } = await placed();
+    await settle(owner, ref);
     const [cancel, move] = await Promise.all([
       b.browser.post(`/orders/${ref}/cancel`, {}),
       owner.post(`/admin/orders/${ref}/status`, { toStatus: 'confirmed' }),
@@ -562,6 +561,7 @@ describe('the admin orders', () => {
 
   it('lists, searches and filters orders', async () => {
     const { owner, orders } = await placed(3);
+    await settle(owner, orders[0]!.ref);
     await owner.post(`/admin/orders/${orders[0]!.ref}/status`, { toStatus: 'confirmed' });
     const all = await owner.get('/admin/orders');
     expect(all.body.data).toHaveLength(3);
@@ -576,7 +576,7 @@ describe('the admin orders', () => {
     expect(await refs('?from=2020-01-01&to=2020-01-02')).toEqual([]);
     expect(await refs('?from=2020-01-01')).toHaveLength(3);
     expect(await refs('?type=custom')).toEqual([]);
-    expect(await refs('?paymentStatus=paid')).toEqual([]);
+    expect(await refs('?paymentStatus=paid')).toEqual([orders[0]!.ref]);
     expect(await refs('?pageSize=2&page=2')).toHaveLength(1);
     expect((await owner.get('/admin/orders?status=shipped')).status).toBe(400);
     expect((await owner.get('/admin/orders?from=yesterday')).status).toBe(400);
@@ -606,6 +606,7 @@ describe('the admin orders', () => {
     const ref = orders[0]!.ref;
     type Status = keyof typeof ORDER_TRANSITIONS;
     const all = Object.keys(ORDER_TRANSITIONS) as Status[];
+    await settle(owner, ref);
     // Walk the long way round, trying every other status at each step.
     const path: Status[] = ['confirmed', 'in_production', 'quality_check', 'in_production', 'quality_check', 'ready_for_delivery', 'out_for_delivery', 'ready_for_delivery', 'out_for_delivery', 'delivered'];
     let current: Status = 'placed';
@@ -638,6 +639,7 @@ describe('the admin orders', () => {
 
   it('skips the making steps for ready-made orders', async () => {
     const { owner, orders } = await placed();
+    await settle(owner, orders[0]!.ref);
     for (const next of ['confirmed', 'ready_for_delivery', 'delivered']) {
       expect((await owner.post(`/admin/orders/${orders[0]!.ref}/status`, { toStatus: next })).status).toBe(200);
     }
@@ -647,6 +649,8 @@ describe('the admin orders', () => {
     const { owner, orders, variant } = await placed(2);
     const [first, second] = orders;
     expect(await stockOf(variant)).toBe(7);
+    await settle(owner, first!.ref);
+    await settle(owner, second!.ref);
     for (const next of ['confirmed', 'in_production']) await owner.post(`/admin/orders/${first!.ref}/status`, { toStatus: next });
     expect((await owner.post(`/admin/orders/${first!.ref}/cancel`, {})).status).toBe(400);
     expect((await owner.post(`/admin/orders/${first!.ref}/cancel`, { reason: 'ab' })).status).toBe(400);

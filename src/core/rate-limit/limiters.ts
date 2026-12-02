@@ -21,7 +21,7 @@ function bodyKey(req: Request, field: string): string {
   if (typeof value !== 'string') return 'none';
   const simple = value.trim().toLowerCase();
   // `98765 43210`, `+919876543210` and `9876543210` are the same mobile number.
-  const normal = field === 'mobile' ? simple.replace(/[\s-]/g, '').replace(/^\+91/, '') : simple;
+  const normal = field === 'mobile' ? simple.replace(/[\s().-]/g, '').replace(/^\+91/, '') : simple;
   return sha256(normal.slice(0, 300));
 }
 

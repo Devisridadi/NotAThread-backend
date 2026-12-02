@@ -1,3 +1,4 @@
+import { HOME_COUNTRY } from '@nat/contracts/countries';
 import type { AppliedPromotion } from '@nat/contracts/entities';
 import {
   DEFAULT_NOT_SERVICEABLE_MESSAGE,
@@ -141,7 +142,8 @@ export function createPricingService(deps: PricingDeps) {
       const rows = await repository.listPromotions(db);
       const totals = await repository.usedTotals(db);
       const mine = await repository.usedByUser(db, request.userId);
-      const area = await repository.findAreaByPin(db, request.pinCode);
+      // Only Indian PIN codes have local areas: the same digits abroad are another place.
+      const area = request.countryCode === HOME_COUNTRY ? await repository.findAreaByPin(db, request.pinCode) : null;
       const freeAbove = await repository.findFreeAboveRule(db);
       const orderCount = await deps.countOrders(request.userId, tx);
       const rules = rows.map((row) =>
@@ -178,6 +180,11 @@ export function createPricingService(deps: PricingDeps) {
     },
 
     checkArea: check,
+
+    async isLocal({ countryCode, pinCode }, tx) {
+      if (countryCode !== HOME_COUNTRY) return false;
+      return (await repository.findAreaByPin(tx?.db ?? database.db, pinCode))?.isActive === true;
+    },
   };
 
   const promotionValues = (input: PromotionInput) => ({

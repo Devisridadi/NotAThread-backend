@@ -53,7 +53,7 @@ export interface DeliveryRules {
 }
 
 export const DEFAULT_NOT_SERVICEABLE_MESSAGE =
-  'We deliver only in Visakhapatnam and Anakapalli for now. You can still send a custom or bulk request and we will reply.';
+  'We work out the delivery charge to this address after you order, and tell you the new total before you pay.';
 
 const text = (what: string, max: number) =>
   z.string({ error: `Enter ${what}.` }).trim().min(1, `Enter ${what}.`).max(max, `Use at most ${max} characters.`);
@@ -139,4 +139,4 @@ export interface AreaCheck {
 }
 
 /** The rule that set the delivery charge, in the order of D17. */
-export type DeliveryRuleName = 'admin_override' | 'promotion' | 'product_free_delivery' | 'free_above' | 'area_charge';
+export type DeliveryRuleName = 'to_be_quoted' | 'admin_override' | 'promotion' | 'product_free_delivery' | 'free_above' | 'area_charge';

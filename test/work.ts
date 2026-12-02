@@ -1,5 +1,5 @@
 /** Shared set-up for the tests of tasks 13 to 18. */
-import { admin, customer, publicFile, type Browser, type Harness } from './helpers';
+import { ADMIN, admin, customer, publicFile, type Browser, type Harness } from './helpers';
 
 export const WEB = 'http://localhost:3000';
 
@@ -99,8 +99,23 @@ export async function placedOrder(harness: Harness) {
 
 export type Shop = Awaited<ReturnType<typeof placedOrder>>;
 
-/** Moves an order to Delivered, one allowed step at a time. */
+/** The admin records money received, by default whatever is still due. An order is confirmed only after it. */
+export async function settle(owner: Browser, ref: string, amountPaise?: number) {
+  const order = (await owner.get(`/admin/orders/${ref}`)).body.data as { balancePaise: number };
+  const amount = amountPaise ?? order.balancePaise;
+  if (amount <= 0) return;
+  const response = await owner
+    .raw('post', '/admin/payments')
+    .set('X-CSRF-Token', owner.cookie('nat_admin_csrf')!)
+    .set('Origin', ADMIN)
+    .set('Idempotency-Key', newKey())
+    .send({ orderId: ref, kind: 'advance', method: 'bank_transfer', amountPaise: amount, receivedAt: new Date().toISOString() });
+  if (response.status !== 201) throw new Error(`Could not record the payment: ${JSON.stringify(response.body)}`);
+}
+
+/** Pays what is due, then moves an order to Delivered, one allowed step at a time. */
 export async function deliver(owner: Browser, ref: string) {
+  await settle(owner, ref);
   for (const toStatus of ['confirmed', 'ready_for_delivery', 'delivered']) {
     const response = await owner.post(`/admin/orders/${ref}/status`, { toStatus });
     if (response.status !== 200) throw new Error(`Could not move to ${toStatus}: ${JSON.stringify(response.body)}`);

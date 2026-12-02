@@ -32,9 +32,9 @@ describe('customer notifications', () => {
   it('tell the customer about each step, count the unread ones and can be marked as read', async () => {
     const s = await placedOrder(harness);
     await deliver(s.owner, s.ref);
-    expect((await s.b.browser.get('/notifications/unread-count')).body.data).toEqual({ unread: 4 });
+    expect((await s.b.browser.get('/notifications/unread-count')).body.data).toEqual({ unread: 5 });
     const list = await s.b.browser.get('/notifications');
-    expect(list.body.data.map((item: { title: string }) => item.title)).toEqual(['Delivered', 'Ready for delivery', 'Order confirmed', 'Order placed']);
+    expect(list.body.data.map((item: { title: string }) => item.title)).toEqual(['Delivered', 'Ready for delivery', 'Order confirmed', 'Payment received', 'Order placed']);
     expect(list.body.data[0]).toMatchObject({ linkPath: `/account/orders/${s.ref}`, readAt: null });
     // No address or phone number in what is kept for the list.
     expect(JSON.stringify(list.body.data)).not.toMatch(/Beach Road|9876543210/);
@@ -42,7 +42,7 @@ describe('customer notifications', () => {
     const first = list.body.data[0].id;
     expect((await s.b.browser.post(`/notifications/${first}/read`)).status).toBe(204);
     expect((await s.b.browser.post(`/notifications/${first}/read`)).status).toBe(204);
-    expect((await s.b.browser.get('/notifications/unread-count')).body.data.unread).toBe(3);
+    expect((await s.b.browser.get('/notifications/unread-count')).body.data.unread).toBe(4);
     expect((await s.b.browser.post('/notifications/read-all')).status).toBe(204);
     expect((await s.b.browser.get('/notifications/unread-count')).body.data.unread).toBe(0);
 
@@ -124,7 +124,7 @@ describe('receipts', () => {
       .set('X-CSRF-Token', s.owner.cookie('nat_admin_csrf')!)
       .set('Origin', ADMIN)
       .set('Idempotency-Key', 'receipt-payment-1')
-      .send({ orderId: s.ref, kind: 'cod_collection', method: 'cash', amountPaise: 1000, receivedAt: new Date().toISOString() });
+      .send({ orderId: s.ref, kind: 'balance', method: 'cash', amountPaise: 1000, receivedAt: new Date().toISOString() });
     const second = (await download((await s.b.browser.get(`/orders/${s.ref}/receipt`)).body.data.url)).body as Buffer;
     expect(second.length).not.toBe(0);
     expect(second.equals(file.body as Buffer)).toBe(false);

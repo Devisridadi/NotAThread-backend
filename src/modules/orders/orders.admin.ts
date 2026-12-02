@@ -1,6 +1,6 @@
 /** What the admin does with orders: search, status moves, delivery details, notes and cancellation. */
 import type { AdminOrder, AdminOrderListItem } from '@nat/contracts/orders';
-import { FINAL_STATUSES, ORDER_TRANSITIONS } from '@nat/contracts/orders';
+import { confirmationBlock, FINAL_STATUSES, ORDER_TRANSITIONS } from '@nat/contracts/orders';
 import type { adminCancelSchema, adminOrderQuerySchema, deliveryUpdateSchema, statusChangeSchema } from '@nat/contracts/orders';
 import type { OrderStatus } from '@nat/contracts/enums';
 import { paymentStatusOf } from '@nat/contracts/payments';
@@ -9,7 +9,7 @@ import type { RequestContext } from '../../core/audit/audit';
 import type { Tx } from '../../core/db/database';
 import { AppError, invalid, notFound } from '../../core/errors/app-error';
 import * as repository from './orders.repository';
-import { toAdminOrder, toListItem } from './orders.mapper';
+import { isDeliveryPending, toAdminOrder, toListItem } from './orders.mapper';
 import type { OrdersDeps, OrdersService } from './orders.service';
 
 export interface Actor {
@@ -137,6 +137,10 @@ export function createOrdersAdmin(deps: OrdersDeps, customer: OrdersService) {
             [{ field: 'toStatus', issue: `allowed_${allowed.join('_') || 'none'}` }],
           );
         }
+        if (input.toStatus === 'confirmed') {
+          const blocked = confirmationBlock({ ...order, deliveryPending: isDeliveryPending(order) });
+          if (blocked) throw new AppError(409, 'INVALID_STATE_TRANSITION', blocked, [{ field: 'toStatus', issue: 'payment_or_delivery_charge' }]);
+        }
         const now = new Date();
         const stamps: repository.OrderUpdate = {
           status: input.toStatus,
@@ -203,6 +207,8 @@ export function createOrdersAdmin(deps: OrdersDeps, customer: OrdersService) {
 
     /** Delivery details, and a new delivery charge for this order, which needs a reason. */
     async updateDelivery(idOrRef: string, input: z.output<typeof deliveryUpdateSchema>, actor: Actor): Promise<AdminOrder> {
+      const owner = await repository.findOrder(database.db, repository.byIdOrRef(idOrRef));
+      const person = owner ? (await identity.people([owner.userId])).get(owner.userId) : undefined;
       const row = await database.withTx(async (tx) => {
         const order = await lock(tx, idOrRef);
         if (FINAL_STATUSES.includes(order.status)) throw invalid('This order is closed, so its delivery cannot change.');
@@ -216,7 +222,9 @@ export function createOrdersAdmin(deps: OrdersDeps, customer: OrdersService) {
           deliveryNote: input.deliveryNote,
         });
         let updated = order;
-        if (input.deliveryChargePaise !== null && input.deliveryChargePaise !== order.deliveryChargePaise) {
+        // A charge still to be quoted is set even when it is zero.
+        const pending = isDeliveryPending(order);
+        if (input.deliveryChargePaise !== null && (pending || input.deliveryChargePaise !== order.deliveryChargePaise)) {
           updated = await repository.updateOrder(tx.db, order.id, {
             deliveryChargePaise: input.deliveryChargePaise,
             deliveryOverridePaise: input.deliveryChargePaise,
@@ -239,6 +247,20 @@ export function createOrdersAdmin(deps: OrdersDeps, customer: OrdersService) {
             },
             actor.context,
           );
+          const rupees = (paise: number) => `Rs. ${(paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+          const title = pending ? 'Delivery charge added' : 'Delivery charge changed';
+          const due = Math.max(updated.totalPaise - updated.paidPaise, 0);
+          const body = `The delivery charge for order ${order.ref} is ${rupees(input.deliveryChargePaise)}. The total is now ${rupees(updated.totalPaise)}${due > 0 ? `, with ${rupees(due)} to pay` : ''}.`;
+          await deps.notifications.notify(tx, { userId: order.userId, type: 'order_status', title, body, linkPath: customer.pathOf(order) });
+          if (person) {
+            await deps.notifications.queueEmail(tx, {
+              template: 'order_status',
+              to: person.email,
+              data: { subject: `${title}: ${order.ref}`, name: person.name, lines: [body], linkUrl: customer.pageOf(order), linkLabel: 'See your order' },
+              relatedEntityType: 'order',
+              relatedEntityId: order.id,
+            });
+          }
         }
         await audit.record(
           tx,

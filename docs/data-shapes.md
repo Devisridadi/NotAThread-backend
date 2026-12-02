@@ -7,6 +7,8 @@ their endpoints are built (ARCHITECTURE.md 0.12, rule 14).
 Where a built screen needed something the blueprint's tables could not store, the table was extended,
 so that today's behaviour can be kept. Nothing else was changed.
 
+**3 December 2026:** the shapes were moved into `src/contracts` with tasks 7 to 18.
+
 ## Mismatches fixed in the tables
 
 | Admin shape | Blueprint table | What was missing | What the database now has |

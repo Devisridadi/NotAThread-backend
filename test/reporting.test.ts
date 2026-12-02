@@ -23,8 +23,8 @@ const pay = (s: Shop, orderId: string, amountPaise: number, method = 'cash') =>
 /** A delivered shop order paid in full with a refund, a part-paid custom order and a cancelled order. */
 async function books() {
   const s = await placedOrder(harness);
-  await deliver(s.owner, s.ref);
   await pay(s, s.ref, s.totalPaise);
+  await deliver(s.owner, s.ref);
   await s.owner.post('/admin/refunds', { orderId: s.ref, amountPaise: 10_000, status: 'processed', reason: 'Loose thread agreed' });
   const ref = (await submit(s.b, newRequest())).body.data.request.ref as string;
   await s.owner.post(`/admin/custom-orders/${ref}/quotations`, quotationInput({ amountPaise: 600_000, discountPaise: 50_000 }));

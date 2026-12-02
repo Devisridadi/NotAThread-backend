@@ -210,6 +210,7 @@ export function createRequestsService(deps: RequestsDeps, shared: RequestsContex
             city: address.city,
             state: address.state,
             pinCode: address.pinCode,
+            countryCode: address.countryCode,
           },
         });
         await repository.insertEvent(tx.db, { requestId: row.id, actorUserId: userId, actorRole: 'customer', title: `Quotation version ${version} accepted`, detail: `Order ${order.ref} created` });
@@ -218,7 +219,7 @@ export function createRequestsService(deps: RequestsDeps, shared: RequestsContex
           type: 'order_status',
           title: 'Your custom order is placed',
           body: `You accepted the quotation. Order ${order.ref} is placed.`,
-          email: { template: 'order_status', lines: [`Thank you. You accepted our quotation of ${rupees(order.totalPaise)}, and order ${order.ref} is placed.`, 'We will confirm it and tell you about any advance.'] },
+          email: { template: 'order_status', lines: [`Thank you. You accepted our quotation of ${rupees(order.totalPaise)}, and order ${order.ref} is placed.`, 'Open the order to see what to pay. We confirm it after an advance or the full payment.'] },
         });
         await shared.tellShop(tx, row, shop, 'quotation_response_admin', 'Quotation accepted', [`${who?.name ?? 'A customer'} accepted version ${version} (${rupees(order.totalPaise)}) of request ${row.ref}.`]);
       });

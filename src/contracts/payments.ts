@@ -3,7 +3,8 @@ import { z } from 'zod';
 import type { IsoDateTime, Paise, Payment, Uuid } from './entities';
 import type { PaymentKind, PaymentMethod, PaymentStatus, RefundStatus } from './enums';
 
-export const PAYMENT_KINDS: readonly PaymentKind[] = ['cod_collection', 'advance', 'balance', 'offline'];
+/** The kinds that can be recorded now. `cod_collection` remains only on old records: there is no Cash on Delivery. */
+export const PAYMENT_KINDS: readonly PaymentKind[] = ['advance', 'balance', 'offline'];
 export const PAYMENT_METHODS: readonly PaymentMethod[] = ['cash', 'upi_offline', 'bank_transfer', 'other'];
 
 export const REFUND_TRANSITIONS: Record<RefundStatus, RefundStatus[]> = {

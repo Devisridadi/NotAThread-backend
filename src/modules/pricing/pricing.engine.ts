@@ -2,7 +2,7 @@
  * The price calculation, with no database in it. Offers apply in the order of D17:
  *   1. the best automatic discount (automatic, festival, first-order),
  *   2. one coupon on what remains, unless the coupon may not be combined; then the better of the two wins,
- *   3. delivery: admin override, then an offer, the product's flag, the order-value rule, the area charge.
+ *   3. delivery: admin override; outside the local areas it is quoted later; otherwise an offer, the product's flag, the order-value rule, the area charge.
  * All money is integer paise and every division rounds down.
  */
 import type { AppliedPromotion, PriceBreakdown } from '@nat/contracts/entities';
@@ -36,7 +36,7 @@ export interface PriceInput {
   now: Date;
   couponCode: string | null;
   isFirstOrder: boolean;
-  /** The charge of the delivery area, or null when the PIN code is not served. */
+  /** The charge of the local delivery area, or null for any other address. */
   areaChargePaise: number | null;
   freeAbovePaise: number | null;
   deliveryOverridePaise: number | null;
@@ -116,6 +116,8 @@ export function calculatePrice(input: PriceInput): PriceResult {
     const reason = rule ? whyNot(rule, input) : 'That code is not valid.';
     if (!rule || reason) {
       coupon = { code, valid: false, message: reason };
+    } else if (rule.discountType === 'free_delivery' && input.areaChargePaise === null && input.deliveryOverridePaise === null) {
+      coupon = { code, valid: false, message: 'Free delivery codes work only for local delivery addresses.' };
     } else if (rule.discountType === 'free_delivery') {
       couponDeliveryRule = rule;
       coupon = { code, valid: true, message: null };
@@ -163,6 +165,10 @@ export function calculatePrice(input: PriceInput): PriceResult {
   if (input.deliveryOverridePaise !== null) {
     deliveryCharge = input.deliveryOverridePaise;
     deliveryRule = 'admin_override';
+  } else if (!serviceable) {
+    // Outside the local areas no free-delivery rule applies: the shop quotes the charge after the order.
+    deliveryCharge = 0;
+    deliveryRule = 'to_be_quoted';
   } else if (deliveryOffer) {
     deliveryCharge = 0;
     deliveryRule = 'promotion';
@@ -176,7 +182,6 @@ export function calculatePrice(input: PriceInput): PriceResult {
     deliveryCharge = 0;
     deliveryRule = 'free_above';
   }
-  if (!serviceable && input.deliveryOverridePaise === null) deliveryCharge = 0;
 
   const breakdown: PriceBreakdown = {
     subtotalPaise: subtotal,
