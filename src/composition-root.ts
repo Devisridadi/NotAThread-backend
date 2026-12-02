@@ -20,6 +20,7 @@ import { createS3Storage } from './core/storage/s3-storage';
 import type { Storage } from './core/storage/storage';
 import { createInventoryModule } from './modules/inventory';
 import { createRevalidateHandler } from './core/queue/revalidate-job';
+import { createOrdersModule } from './modules/orders';
 import { createPricingModule } from './modules/pricing';
 import { createIdentityModule, type IdentityDeps } from './modules/identity';
 import { createNotificationsModule } from './modules/notifications';
@@ -108,8 +109,25 @@ export function buildServices(env: Env, role: 'api' | 'worker' | 'script', overr
   const catalog = createCatalogModule({ database, audit, auth, queue, files: files.port, inventory: inventory.port });
   const cart = createCartModule({ database, auth, catalog: catalog.port });
   const pricing = createPricingModule({ database, audit, auth, queue });
-  // Until orders exist nobody has placed one; the orders module takes this over.
-  pricing.connect(async () => 0);
+
+  const orders = createOrdersModule({
+    database,
+    audit,
+    auth,
+    catalog: catalog.port,
+    inventory: inventory.port,
+    pricing: pricing.port,
+    cart: cart.port,
+    identity: identity.port,
+    notifications: notifications.port,
+    queue,
+    quoteSealer: createSealer(env.SESSION_SECRET, 'checkout-quote'),
+    appBaseUrl: env.APP_BASE_URL,
+    adminBaseUrl: env.ADMIN_BASE_URL,
+    adminNotifyEmail: env.ADMIN_NOTIFY_EMAIL,
+  });
+  pricing.connect((userId, tx) => orders.port.countOrders(userId, tx));
+  inventory.connect(catalog.port, orders.port);
 
   return {
     logger,
@@ -130,7 +148,7 @@ export function buildServices(env: Env, role: 'api' | 'worker' | 'script', overr
         open: [healthRoutes({ database: () => database.ping(), queue: () => queue.ping() })],
         rateLimit: limiters.general,
         uploads: files.uploadRoutes(),
-        routers: [identity.routes(limiters), files.routes(limiters), ...files.readRoutes(), catalog.routes(), pricing.routes(), inventory.routes(), cart.routes(limiters)],
+        routers: [identity.routes(limiters), files.routes(limiters), ...files.readRoutes(), catalog.routes(), pricing.routes(), inventory.routes(), cart.routes(limiters), orders.routes(limiters)],
       });
     },
 

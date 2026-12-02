@@ -211,6 +211,9 @@ describe('delivery areas', () => {
     expect((await visitor.get('/service-areas/check?pin=530001')).body.data.deliveryChargePaise).toBe(17500);
     expect((await browser.post('/admin/service-areas', { pinCode: '530001', city: 'X', chargePaise: 0 })).status).toBe(409);
     expect((await browser.post('/admin/service-areas', { pinCode: '53', city: 'X', chargePaise: 0 })).status).toBe(400);
+    expect((await browser.delete(`/admin/service-areas/${made.body.data.id}`)).status).toBe(204);
+    expect((await visitor.get('/service-areas/check?pin=530001')).body.data.serviceable).toBe(false);
+    expect((await browser.delete(`/admin/service-areas/${made.body.data.id}`)).status).toBe(404);
     expect((await browser.post('/admin/service-areas', { pinCode: '530009', city: 'X', chargePaise: -1 })).status).toBe(400);
   });
 

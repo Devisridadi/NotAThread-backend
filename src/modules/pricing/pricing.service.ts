@@ -34,7 +34,7 @@ export interface PricingDeps {
   audit: Audit;
   queue: Queue;
   /** How many orders (not cancelled) a customer has placed; set when the orders module exists. */
-  countOrders: (userId: string) => Promise<number>;
+  countOrders: (userId: string, tx?: Tx) => Promise<number>;
 }
 
 const rupees = (paise: number) => `₹${(paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -137,14 +137,13 @@ export function createPricingService(deps: PricingDeps) {
       const db = tx?.db ?? database.db;
       // Under a transaction the limited offers are held first, so two orders cannot both use the last one.
       if (tx) await repository.lockLimitedPromotions(db);
-      const [rows, totals, mine, area, freeAbove, orderCount] = await Promise.all([
-        repository.listPromotions(db),
-        repository.usedTotals(db),
-        repository.usedByUser(db, request.userId),
-        repository.findAreaByPin(db, request.pinCode),
-        repository.findFreeAboveRule(db),
-        deps.countOrders(request.userId),
-      ]);
+      // One after another: a transaction has a single connection.
+      const rows = await repository.listPromotions(db);
+      const totals = await repository.usedTotals(db);
+      const mine = await repository.usedByUser(db, request.userId);
+      const area = await repository.findAreaByPin(db, request.pinCode);
+      const freeAbove = await repository.findFreeAboveRule(db);
+      const orderCount = await deps.countOrders(request.userId, tx);
       const rules = rows.map((row) =>
         toRule(row, totals.find((item) => item.promotionId === row.id)?.total ?? 0, mine.find((item) => item.promotionId === row.id)?.total ?? 0),
       );
@@ -318,6 +317,21 @@ export function createPricingService(deps: PricingDeps) {
           }),
         'That PIN code',
       );
+    },
+
+    /** Removes a PIN code. Orders keep their own copy of the address, so past orders are not affected. */
+    async removeArea(id: string, actor: Actor): Promise<void> {
+      if (!UUID.test(id)) throw notFound('That PIN code was not found.');
+      await database.withTx(async (tx) => {
+        const before = await repository.lockArea(tx.db, id);
+        if (!before) throw notFound('That PIN code was not found.');
+        await repository.deleteArea(tx.db, id);
+        await audit.record(
+          tx,
+          { actorUserId: actor.userId, actorRole: 'admin', action: 'pricing.area_removed', entityType: 'service_area', entityId: id, before: snapshot(before) },
+          actor.context,
+        );
+      });
     },
 
     async saveRules(input: z.output<typeof deliveryRulesInputSchema>, actor: Actor): Promise<DeliveryRules> {

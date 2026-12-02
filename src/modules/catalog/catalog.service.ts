@@ -77,7 +77,8 @@ export function createCatalogService(deps: CatalogDeps) {
         featured: query.featured === 'true',
         minRating: query.minRating,
       });
-      const loaded = await loadProducts(deps, rows, { images: 'none' });
+      const wanted = query.ids ? new Set(query.ids) : null;
+      const loaded = await loadProducts(deps, wanted ? rows.filter((row) => wanted.has(row.id)) : rows, { images: 'none' });
       const built = loaded.map(({ row, parts }) => toProduct(row, parts));
 
       const matching = built.filter((product) => {

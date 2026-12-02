@@ -11,6 +11,6 @@ export interface CartRow {
 export interface CartPort {
   /** The customer's saved cart lines, from the server (never from the browser). */
   items(userId: string, tx?: Tx): Promise<CartRow[]>;
-  /** Empties the cart once an order is placed. */
-  clear(tx: Tx, userId: string): Promise<void>;
+  /** Removes the lines that became an order. A line added meanwhile stays. */
+  clear(tx: Tx, userId: string, lineIds: string[]): Promise<void>;
 }

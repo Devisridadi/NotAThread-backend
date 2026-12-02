@@ -9,7 +9,7 @@ import { QUEUES } from '../../core/queue/jobs';
 import type { Queue } from '../../core/queue/queue';
 import type { Bucket, Storage } from '../../core/storage/storage';
 import { toFileRef } from './files.mapper';
-import { encodeImage, FORMAT_MIME } from './files.images';
+import { encodeImage, FORMAT_MIME } from '../../core/images/encode-image';
 import * as repository from './files.repository';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

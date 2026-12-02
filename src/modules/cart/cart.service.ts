@@ -104,9 +104,9 @@ export function createCartService({ database, catalog }: CartDeps) {
   return {
     port: {
       items: (userId, tx) => rows(userId, tx?.db ?? database.db),
-      async clear(tx, userId) {
+      async clear(tx, userId, lineIds) {
         const cartId = await repository.findCartId(tx.db, userId);
-        if (cartId) await repository.clearCart(tx.db, cartId);
+        if (cartId) await repository.removeItems(tx.db, cartId, lineIds);
       },
     } satisfies CartPort,
 
@@ -153,10 +153,12 @@ export function createCartService({ database, catalog }: CartDeps) {
       for (const item of items) {
         try {
           const [variant] = await catalog.variants([item.variantId]);
-          // A piece with little stock is added up to what is left.
-          const quantity = variant?.availableQuantity != null ? Math.min(item.quantity, Math.max(variant.availableQuantity, 0)) : item.quantity;
+          // A piece with little stock is added only up to what is left after what the cart already holds.
+          const held = (await rows(userId)).filter((row) => row.variantId === item.variantId).reduce((sum, row) => sum + row.quantity, 0);
+          const room = variant?.availableQuantity != null ? Math.max(variant.availableQuantity - held, 0) : item.quantity;
+          const quantity = Math.min(item.quantity, room);
           if (variant && quantity < 1) {
-            skipped.push({ variantId: item.variantId, reason: `${variant.name} is sold out.` });
+            skipped.push({ variantId: item.variantId, reason: held > 0 ? `You already have all ${variant.name} that is left in your cart.` : `${variant.name} is sold out.` });
             continue;
           }
           await add(userId, { ...item, quantity });

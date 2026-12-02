@@ -40,6 +40,9 @@ const schema = z.object({
   EMAIL_DEV_MODE: z.enum(['file', 'console']).default('file'),
   EMAIL_DEV_DIR: z.string().default('.local/emails'),
 
+  /** Receives the shop's own alerts, such as a new order. Without it only the customer is emailed. */
+  ADMIN_NOTIFY_EMAIL: z.string().email().optional(),
+
   /** Where the API asks `web` to refresh cached pages, and the shared secret for that call. */
   WEB_REVALIDATE_URL: url.optional(),
   REVALIDATE_SECRET: secret.optional(),

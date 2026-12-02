@@ -68,6 +68,13 @@ export const productQuerySchema = z.object({
   type: z.enum(FULFILMENT_TYPES).optional(),
   minRating: number(1, 5).optional(),
   featured: z.enum(['true']).optional(),
+  /** Some pieces by id, for the cart, wishlist and order screens. */
+  ids: z
+    .string()
+    .max(50 * 37)
+    .transform((value) => value.split(',').filter(Boolean))
+    .pipe(z.array(z.uuid()).max(50))
+    .optional(),
   sort: z.enum(PRODUCT_SORTS).default('featured'),
   page: whole(1, 10_000).default(1),
   pageSize: whole(1, MAX_PAGE_SIZE).default(20),

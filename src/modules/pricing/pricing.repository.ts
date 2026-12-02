@@ -74,5 +74,8 @@ export async function saveFreeAboveRule(db: Db, amount: number | null) {
   if (existing) await db.update(deliveryRules).set({ minOrderPaise: amount, isActive: true }).where(eq(deliveryRules.id, existing.id));
   else await db.insert(deliveryRules).values({ name: 'Free delivery above an order value', scope: 'global', isFree: true, minOrderPaise: amount });
 }
+export async function deleteArea(db: Db, id: string) {
+  await db.delete(serviceAreas).where(eq(serviceAreas.id, id));
+}
 export const hasAnyArea = async (db: Db, ids: string[]) =>
   ids.length === 0 ? 0 : (await db.select({ total: count() }).from(serviceAreas).where(inArray(serviceAreas.id, ids)))[0]!.total;

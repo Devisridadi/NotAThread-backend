@@ -1,5 +1,5 @@
 /** The only place that touches the cart and wishlist tables. No business rules here. */
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../../core/db/database';
 import { cartItems, carts, wishlistItems } from '../../core/db/schema/cart.schema';
 
@@ -56,8 +56,8 @@ export async function removeItem(db: Db, id: string) {
   await db.delete(cartItems).where(eq(cartItems.id, id));
 }
 
-export async function clearCart(db: Db, cartId: string) {
-  await db.delete(cartItems).where(eq(cartItems.cartId, cartId));
+export async function removeItems(db: Db, cartId: string, ids: string[]) {
+  if (ids.length > 0) await db.delete(cartItems).where(and(eq(cartItems.cartId, cartId), inArray(cartItems.id, ids)));
 }
 
 /* Wishlist */

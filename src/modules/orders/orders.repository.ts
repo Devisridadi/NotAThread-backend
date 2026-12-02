@@ -8,6 +8,7 @@ export type ItemRow = typeof orderItems.$inferSelect;
 export type HistoryRow = typeof orderStatusHistory.$inferSelect;
 export type NoteRow = typeof orderNotes.$inferSelect;
 export type DeliveryRow = typeof deliveryRecords.$inferSelect;
+export type OrderUpdate = Partial<typeof orders.$inferInsert>;
 
 const one = <T>(rows: T[]): T | null => rows[0] ?? null;
 
@@ -33,7 +34,8 @@ export async function updateOrder(db: Db, id: string, values: Partial<typeof ord
 export const lockOrder = async (db: Db, where: SQL) => one(await db.select().from(orders).where(where).for('update'));
 export const findOrder = async (db: Db, where: SQL) => one(await db.select().from(orders).where(where));
 
-export const ownedByRef = (userId: string, ref: string) => and(eq(orders.userId, userId), eq(orders.ref, ref), eq(orders.type, 'regular'));
+export const ownedByRef = (userId: string, ref: string): SQL =>
+  and(eq(orders.userId, userId), eq(orders.ref, ref), eq(orders.type, 'regular'))!;
 export const byIdOrRef = (value: string) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value) ? eq(orders.id, value) : eq(orders.ref, value);
 
@@ -76,6 +78,8 @@ export interface AdminFilter {
   from?: string;
   to?: string;
   q?: string;
+  /** Only this customer's orders. */
+  customer?: string;
   /** Customers matching the search text, found through identity. */
   userIds: string[];
 }
@@ -84,6 +88,7 @@ export async function listForAdmin(db: Db, filter: AdminFilter, page: number, pa
   const parts: SQL[] = [eq(orders.type, filter.type)];
   if (filter.status) parts.push(eq(orders.status, filter.status));
   if (filter.paymentStatus) parts.push(eq(orders.paymentStatus, filter.paymentStatus));
+  if (filter.customer) parts.push(eq(orders.userId, filter.customer));
   // Dates are days in India (D24).
   if (filter.from) parts.push(gte(orders.placedAt, sql`(${filter.from}::date)::timestamp AT TIME ZONE 'Asia/Kolkata'`));
   if (filter.to) parts.push(lt(orders.placedAt, sql`((${filter.to}::date) + 1)::timestamp AT TIME ZONE 'Asia/Kolkata'`));

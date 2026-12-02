@@ -2,7 +2,7 @@
 import type { Router } from 'express';
 import type { Audit } from '../../core/audit/audit';
 import type { Auth } from '../../core/auth/auth';
-import type { Database } from '../../core/db/database';
+import type { Database, Tx } from '../../core/db/database';
 import type { PricingPort } from '../../core/ports/pricing.port';
 import type { Queue } from '../../core/queue/queue';
 import { createPricingController } from './pricing.controller';
@@ -21,12 +21,12 @@ export function createPricingModule(deps: PricingModuleDeps): {
   service: PricingService;
   routes(): Router;
   /** Connects the orders module, which says how many orders a customer has placed. */
-  connect(countOrders: (userId: string) => Promise<number>): void;
+  connect(countOrders: (userId: string, tx?: Tx) => Promise<number>): void;
 } {
-  let countOrders: (userId: string) => Promise<number> = async () => {
+  let countOrders: (userId: string, tx?: Tx) => Promise<number> = async () => {
     throw new Error('Orders are not connected to pricing.');
   };
-  const service = createPricingService({ ...deps, countOrders: (userId) => countOrders(userId) });
+  const service = createPricingService({ ...deps, countOrders: (userId, tx) => countOrders(userId, tx) });
   const controller = createPricingController(deps.auth, service);
   return {
     port: service.port,

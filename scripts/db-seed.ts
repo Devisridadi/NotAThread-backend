@@ -12,7 +12,7 @@ import { collections, productImages, productVariants, products, subcategories } 
 import { fileAssets } from '../src/core/db/schema/files.schema';
 import { createSealer } from '../src/core/crypto/crypto';
 import { createLocalStorage, type LocalStorage } from '../src/core/storage/local-storage';
-import { encodeImage } from '../src/modules/files/files.images';
+import { encodeImage } from '../src/core/images/encode-image';
 import { inventoryItems } from '../src/core/db/schema/inventory.schema';
 import { promotions, serviceAreas } from '../src/core/db/schema/pricing.schema';
 import { runScript } from './run-script';

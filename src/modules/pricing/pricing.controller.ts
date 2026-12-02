@@ -1,7 +1,7 @@
 import { areaCheckQuerySchema, deliveryRulesInputSchema, offersQuerySchema, promotionInputSchema, serviceAreaInputSchema } from '@nat/contracts/pricing';
 import type { Request, RequestHandler, Response } from 'express';
 import type { Auth } from '../../core/auth/auth';
-import { sendData } from '../../core/http/respond';
+import { sendData, sendNothing } from '../../core/http/respond';
 import { validate } from '../../core/validation/validate';
 import type { Actor, PricingService } from './pricing.service';
 
@@ -21,6 +21,10 @@ export function createPricingController(auth: Auth, pricing: PricingService) {
     delivery: (async (_req, res) => sendData(res, await pricing.deliverySetup())) satisfies RequestHandler,
     createArea: (async (req, res) => sendData(res, await pricing.createArea(validate(serviceAreaInputSchema, req.body), actor(req, res)), 201)) satisfies RequestHandler,
     updateArea: (async (req, res) => sendData(res, await pricing.updateArea(id(req), validate(serviceAreaInputSchema, req.body), actor(req, res)))) satisfies RequestHandler,
+    removeArea: (async (req, res) => {
+      await pricing.removeArea(id(req), actor(req, res));
+      sendNothing(res);
+    }) satisfies RequestHandler,
     saveRules: (async (req, res) => sendData(res, await pricing.saveRules(validate(deliveryRulesInputSchema, req.body), actor(req, res)))) satisfies RequestHandler,
   };
 }

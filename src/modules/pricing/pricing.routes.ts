@@ -19,6 +19,7 @@ export function pricingRoutes(controller: PricingController, auth: Auth): Router
   router.get(a.serviceAreas, ...admin, controller.delivery);
   router.post(a.serviceAreas, ...change, controller.createArea);
   router.put(`${a.serviceAreas}/:id`, ...change, controller.updateArea);
+  router.delete(`${a.serviceAreas}/:id`, ...change, controller.removeArea);
   router.put(a.deliveryRules, ...change, controller.saveRules);
   return router;
 }

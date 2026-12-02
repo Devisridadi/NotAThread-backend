@@ -105,6 +105,7 @@ export const adminOrderQuerySchema = z.object({
   status: z.enum(ORDER_STATUSES as [OrderStatus, ...OrderStatus[]]).optional(),
   type: z.enum(['regular', 'custom']).default('regular'),
   paymentStatus: z.enum(['unpaid', 'partially_paid', 'paid', 'partially_refunded', 'refunded']).optional(),
+  customer: z.uuid().optional(),
   from: z.iso.date().optional(),
   to: z.iso.date().optional(),
   page: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(10_000)).default(1),

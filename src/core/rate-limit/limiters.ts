@@ -77,6 +77,8 @@ export function createLimiters() {
     linkGoogle: limiter({ windowMs: 15 * MINUTE, limit: 5, key: address, failuresOnly: true }),
     changePassword: limiter({ windowMs: 15 * MINUTE, limit: 5, key: userKey, failuresOnly: true }),
     cartChanges: limiter({ windowMs: 15 * MINUTE, limit: 300, key: userKey }),
+    checkout: limiter({ windowMs: 15 * MINUTE, limit: 120, key: userKey }),
+    placeOrder: limiter({ windowMs: HOUR, limit: 30, key: userKey }),
     uploads: limiter({ windowMs: HOUR, limit: 120, key: userKey }),
     profileChange: limiter({ windowMs: HOUR, limit: 20, key: userKey }),
   };

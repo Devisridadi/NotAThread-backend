@@ -39,3 +39,14 @@ export async function finish(db: Db, input: { userId: string; route: string; key
     .set({ responseStatus: input.status, responseBody: input.body })
     .where(and(eq(idempotencyKeys.userId, input.userId), eq(idempotencyKeys.route, input.route), eq(idempotencyKeys.key, input.key)));
 }
+
+/** Looks without claiming: a request that was answered before can be answered again without any work. */
+export async function peek(db: Db, input: { userId: string; route: string; key: string; requestHash: string }): Promise<Claim> {
+  const [existing] = await db
+    .select()
+    .from(idempotencyKeys)
+    .where(and(eq(idempotencyKeys.userId, input.userId), eq(idempotencyKeys.route, input.route), eq(idempotencyKeys.key, input.key)));
+  if (!existing) return { state: 'new' };
+  if (existing.requestHash !== input.requestHash || existing.responseStatus === null) return { state: 'mismatch' };
+  return { state: 'replay', status: existing.responseStatus, body: existing.responseBody };
+}

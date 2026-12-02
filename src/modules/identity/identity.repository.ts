@@ -18,7 +18,7 @@ export const findUsersByIds = (db: Db, ids: string[]) =>
 
 /** Customers whose name, email or mobile contains the text. Characters that mean something to LIKE are literal. */
 export const searchUsers = (db: Db, text: string, limit: number) => {
-  const pattern = `%${text.replace(/[\%_]/g, '\$&')}%`;
+  const pattern = `%${text.replace(/[\\%_]/g, '\\$&')}%`;
   return db
     .select({ id: users.id })
     .from(users)

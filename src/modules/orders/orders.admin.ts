@@ -1,0 +1,194 @@
+/** What the admin does with orders: search, status moves, delivery details, notes and cancellation. */
+import type { AdminOrder, AdminOrderListItem } from '@nat/contracts/orders';
+import { FINAL_STATUSES, ORDER_TRANSITIONS } from '@nat/contracts/orders';
+import type { adminCancelSchema, adminOrderQuerySchema, deliveryUpdateSchema, statusChangeSchema } from '@nat/contracts/orders';
+import type { OrderStatus } from '@nat/contracts/enums';
+import type { z } from 'zod';
+import type { RequestContext } from '../../core/audit/audit';
+import type { Tx } from '../../core/db/database';
+import { AppError, invalid, notFound } from '../../core/errors/app-error';
+import * as repository from './orders.repository';
+import { toAdminOrder, toListItem } from './orders.mapper';
+import type { OrdersDeps, OrdersService } from './orders.service';
+
+export interface Actor {
+  userId: string;
+  context: RequestContext;
+}
+
+export function createOrdersAdmin(deps: OrdersDeps, customer: OrdersService) {
+  const { database, audit, catalog, identity } = deps;
+
+  async function view(row: repository.OrderRow, db = database.db): Promise<AdminOrder> {
+    const [items, history, notes, delivery, people] = await Promise.all([
+      repository.itemsOf(db, [row.id]),
+      repository.historyOf(db, row.id),
+      repository.notesOf(db, row.id),
+      repository.deliveryOf(db, row.id),
+      identity.people([row.userId]),
+    ]);
+    const variants = await catalog.variants(items.flatMap((item) => (item.variantId ? [item.variantId] : [])));
+    const person = people.get(row.userId);
+    return toAdminOrder(row, {
+      items,
+      history,
+      notes,
+      delivery,
+      customer: { id: row.userId, name: person?.name ?? 'Unknown customer', email: person?.email ?? '', phoneE164: person?.mobileE164 ?? null },
+      allReadyMade: items.length > 0 && items.every((item) => variants.find((variant) => variant.variantId === item.variantId)?.fulfilmentType === 'ready_made'),
+    });
+  }
+
+  const lock = async (tx: Tx, idOrRef: string) => {
+    const row = await repository.lockOrder(tx.db, repository.byIdOrRef(idOrRef));
+    if (!row) throw notFound('That order was not found.');
+    return row;
+  };
+
+  return {
+    async list(query: z.output<typeof adminOrderQuerySchema>): Promise<{ items: AdminOrderListItem[]; total: number }> {
+      const userIds = query.q ? await identity.searchPeople(query.q) : [];
+      const { rows, total } = await repository.listForAdmin(
+        database.db,
+        { type: query.type, customer: query.customer, status: query.status, paymentStatus: query.paymentStatus, from: query.from, to: query.to, q: query.q, userIds },
+        query.page,
+        query.pageSize,
+      );
+      const [items, people] = await Promise.all([
+        repository.itemsOf(database.db, rows.map((row) => row.id)),
+        identity.people(rows.map((row) => row.userId)),
+      ]);
+      return {
+        items: rows.map((row) => toListItem(row, items.filter((item) => item.orderId === row.id), people.get(row.userId)?.name ?? 'Unknown customer')),
+        total,
+      };
+    },
+
+    async get(idOrRef: string): Promise<AdminOrder> {
+      const row = await repository.findOrder(database.db, repository.byIdOrRef(idOrRef));
+      if (!row) throw notFound('That order was not found.');
+      return view(row);
+    },
+
+    /** One step along the status machine. Cancelling is a separate request. */
+    async changeStatus(idOrRef: string, input: z.output<typeof statusChangeSchema>, actor: Actor): Promise<AdminOrder> {
+      const done = await database.withTx(async (tx) => {
+        const order = await lock(tx, idOrRef);
+        const allowed = ORDER_TRANSITIONS[order.status];
+        if (!allowed.includes(input.toStatus)) {
+          throw new AppError(
+            409,
+            'INVALID_STATE_TRANSITION',
+            FINAL_STATUSES.includes(order.status)
+              ? `This order is ${order.status} and cannot change any more.`
+              : `An order that is ${order.status.replaceAll('_', ' ')} cannot move to ${input.toStatus.replaceAll('_', ' ')}.`,
+            [{ field: 'toStatus', issue: `allowed_${allowed.join('_') || 'none'}` }],
+          );
+        }
+        const now = new Date();
+        const stamps: repository.OrderUpdate = {
+          status: input.toStatus,
+          ...(input.toStatus === 'confirmed' ? { confirmedAt: now } : {}),
+          ...(input.toStatus === 'in_production' && !order.productionStartedAt ? { productionStartedAt: now } : {}),
+          ...(input.toStatus === 'delivered' ? { deliveredAt: now } : {}),
+        };
+        const row = await repository.updateOrder(tx.db, order.id, stamps);
+        await repository.insertHistory(tx.db, { orderId: order.id, fromStatus: order.status, toStatus: input.toStatus, actorUserId: actor.userId, actorRole: 'admin', reason: input.reason });
+        if (input.toStatus === 'out_for_delivery') await repository.saveDelivery(tx.db, order.id, { dispatchedAt: now });
+        if (input.toStatus === 'delivered') await repository.saveDelivery(tx.db, order.id, { deliveredAt: now });
+        await audit.record(
+          tx,
+          { actorUserId: actor.userId, actorRole: 'admin', action: 'order.status_changed', entityType: 'order', entityId: order.id, before: { status: order.status }, after: { status: input.toStatus }, reason: input.reason ?? undefined },
+          actor.context,
+        );
+        return row;
+      });
+      return view(done);
+    },
+
+    async cancel(idOrRef: string, input: z.output<typeof adminCancelSchema>, actor: Actor): Promise<AdminOrder> {
+      const owner = await repository.findOrder(database.db, repository.byIdOrRef(idOrRef));
+      const person = owner ? (await identity.people([owner.userId])).get(owner.userId) : undefined;
+      const row = await database.withTx(async (tx) => {
+        const order = await lock(tx, idOrRef);
+        if (FINAL_STATUSES.includes(order.status)) {
+          throw new AppError(409, 'CANCELLATION_NOT_ALLOWED', order.status === 'cancelled' ? 'This order was already cancelled.' : 'A delivered order cannot be cancelled.');
+        }
+        // The admin may cancel at any live status; the reason is recorded (D15).
+        await customer.cancelInside(tx, order, { userId: actor.userId, role: 'admin' }, input.reason, actor.context, person);
+        return (await repository.findOrder(tx.db, repository.byIdOrRef(order.id)))!;
+      });
+      return view(row);
+    },
+
+    async addNote(idOrRef: string, body: string, actor: Actor): Promise<AdminOrder> {
+      const row = await database.withTx(async (tx) => {
+        const order = await lock(tx, idOrRef);
+        const note = await repository.insertNote(tx.db, { orderId: order.id, authorUserId: actor.userId, body });
+        await audit.record(
+          tx,
+          { actorUserId: actor.userId, actorRole: 'admin', action: 'order.note_added', entityType: 'order', entityId: order.id, after: { noteId: note.id } },
+          actor.context,
+        );
+        return order;
+      });
+      return view((await repository.findOrder(database.db, repository.byIdOrRef(row.id)))!);
+    },
+
+    /** Delivery details, and a new delivery charge for this order, which needs a reason. */
+    async updateDelivery(idOrRef: string, input: z.output<typeof deliveryUpdateSchema>, actor: Actor): Promise<AdminOrder> {
+      const row = await database.withTx(async (tx) => {
+        const order = await lock(tx, idOrRef);
+        if (FINAL_STATUSES.includes(order.status)) throw invalid('This order is closed, so its delivery cannot change.');
+        const before = await repository.deliveryOf(tx.db, order.id);
+        await repository.saveDelivery(tx.db, order.id, {
+          method: input.method,
+          expectedOn: input.expectedOn,
+          carrierName: input.carrierName,
+          trackingRef: input.trackingRef,
+          trackingUrl: input.trackingUrl,
+          deliveryNote: input.deliveryNote,
+        });
+        let updated = order;
+        if (input.deliveryChargePaise !== null && input.deliveryChargePaise !== order.deliveryChargePaise) {
+          updated = await repository.updateOrder(tx.db, order.id, {
+            deliveryChargePaise: input.deliveryChargePaise,
+            deliveryOverridePaise: input.deliveryChargePaise,
+            totalPaise: order.subtotalPaise - order.discountPaise + input.deliveryChargePaise + order.taxPaise,
+          });
+          await audit.record(
+            tx,
+            {
+              actorUserId: actor.userId,
+              actorRole: 'admin',
+              action: 'order.delivery_charge_changed',
+              entityType: 'order',
+              entityId: order.id,
+              before: { deliveryChargePaise: order.deliveryChargePaise, totalPaise: order.totalPaise },
+              after: { deliveryChargePaise: input.deliveryChargePaise, totalPaise: updated.totalPaise },
+              reason: input.reason ?? undefined,
+            },
+            actor.context,
+          );
+        }
+        await audit.record(
+          tx,
+          {
+            actorUserId: actor.userId,
+            actorRole: 'admin',
+            action: 'order.delivery_updated',
+            entityType: 'order',
+            entityId: order.id,
+            before: before ? { method: before.method, expectedOn: before.expectedOn, carrierName: before.carrierName, trackingRef: before.trackingRef } : {},
+            after: { method: input.method, expectedOn: input.expectedOn, carrierName: input.carrierName, trackingRef: input.trackingRef },
+          },
+          actor.context,
+        );
+        return updated;
+      });
+      return view(row);
+    },
+  };
+}
+
+export type { OrderStatus };
