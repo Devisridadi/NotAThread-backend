@@ -146,6 +146,13 @@ describe('closing an account', () => {
     expect(await harness.sql("SELECT 1 FROM audit_logs WHERE action = 'customer.closed'")).toHaveLength(1);
   });
 
+  it('finds a customer without an email by mobile', async () => {
+    await harness.sql("INSERT INTO users (role, name, mobile_e164) VALUES ('customer', 'Whats App', '+919812345678')");
+    expect((await closeAccount(owner(), { mobile: '98123 45678', reason: 'Asked on WhatsApp', confirm: true })).done).toBe(true);
+    expect(await harness.sql("SELECT 1 FROM users WHERE name = 'Closed account' AND mobile_e164 IS NULL")).toHaveLength(1);
+    await expect(closeAccount(owner(), { mobile: '123', reason: 'x', confirm: true })).rejects.toThrow(/mobile number/);
+  });
+
   it('waits while an order is still open', async () => {
     const shop = await placedOrder(harness);
     await expect(closeAccount(owner(), { email: shop.b.details.email, reason: 'Asked', confirm: true })).rejects.toThrow(/not delivered or cancelled/);

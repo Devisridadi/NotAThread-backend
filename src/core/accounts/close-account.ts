@@ -2,6 +2,7 @@
  * A customer's request to close their account (privacy policy). Personal details are removed; orders,
  * payments and receipts stay as business records. Needs the owner role: the app role may not do this.
  */
+import { mobileSchema } from '@nat/contracts/identity/schemas';
 import pg from 'pg';
 
 export interface CloseResult {
@@ -18,14 +19,26 @@ const OPEN_WORK: [label: string, query: string][] = [
   ['approved reviews (hide them in Admin, Reviews first)', "SELECT count(*) FROM reviews WHERE user_id = $1 AND status = 'approved'"],
 ];
 
-export async function closeAccount(ownerUrl: string, input: { email: string; reason: string; confirm: boolean }): Promise<CloseResult> {
+/** Named by email, or by mobile for a customer the shop added without one (WhatsApp and other direct orders). */
+export type CloseInput = { reason: string; confirm: boolean } & ({ email: string } | { mobile: string });
+
+function named(input: CloseInput): { query: string; value: string; label: string } {
+  const select = "SELECT id FROM users WHERE role = 'customer' AND";
+  if ('email' in input) return { query: `${select} email = $1 FOR UPDATE`, value: input.email, label: 'email address' };
+  const mobile = mobileSchema.safeParse(input.mobile);
+  if (!mobile.success) throw new Error(mobile.error.issues[0]!.message);
+  return { query: `${select} mobile_e164 = $1 FOR UPDATE`, value: mobile.data, label: 'mobile number' };
+}
+
+export async function closeAccount(ownerUrl: string, input: CloseInput): Promise<CloseResult> {
+  const who = named(input);
   const client = new pg.Client({ connectionString: ownerUrl });
   await client.connect();
   try {
     await client.query('BEGIN');
-    const found = await client.query<{ id: string }>("SELECT id FROM users WHERE email = $1 AND role = 'customer' FOR UPDATE", [input.email]);
+    const found = await client.query<{ id: string }>(who.query, [who.value]);
     const userId = found.rows[0]?.id;
-    if (!userId) throw new Error('No customer account has that email address.');
+    if (!userId) throw new Error(`No customer account has that ${who.label}.`);
     const count = async (query: string) => Number((await client.query<{ count: string }>(query, [userId])).rows[0]!.count);
     const open: string[] = [];
     for (const [label, query] of OPEN_WORK) if ((await count(query)) > 0) open.push(label);

@@ -1,7 +1,8 @@
 # When a customer asks about their information
 
 The privacy policy on the website promises the following. Answer only requests sent from the email address
-of the account (or after you are sure who is asking).
+of the account (or after you are sure who is asking). A customer you added from WhatsApp or another direct
+sale may have no email: answer on the mobile number you have for them.
 
 | Request | What to do |
 |---|---|
@@ -14,6 +15,8 @@ cd backend
 npm run customer:close -- --email name@example.com --reason "Asked by email on 3 December"            # shows what would happen
 npm run customer:close -- --email name@example.com --reason "Asked by email on 3 December" --confirm  # does it
 ```
+
+For a customer with no email, use `--mobile 9876543210` instead of `--email`.
 
 It removes the name, email, mobile, sign-in, addresses, cart, wishlist and notifications, and records the
 action in the audit log. Orders, payments, refunds and receipts stay (8 years). It cannot be undone. It
