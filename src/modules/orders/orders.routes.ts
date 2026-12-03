@@ -20,6 +20,7 @@ export function ordersRoutes(controller: OrdersController, auth: Auth, limiters:
   router.get('/admin/orders/:id/receipt', ...admin, controller.adminReceipt);
 
   router.get(shopPaths.admin.orders, ...admin, controller.adminList);
+  router.post(shopPaths.admin.orders, ...adminChange, controller.adminCreate);
   router.get('/admin/orders/:id', ...admin, controller.adminGet);
   router.post('/admin/orders/:id/status', ...adminChange, controller.changeStatus);
   router.patch('/admin/orders/:id/delivery', ...adminChange, controller.delivery);

@@ -1,11 +1,14 @@
 import * as repository from './identity.repository';
 import { toAddress } from './identity.mapper';
+import type { Audit } from '../../core/audit/audit';
 import type { Database } from '../../core/db/database';
+import { createBuyers } from './identity.buyers';
 import type { IdentityPort } from '../../core/ports/identity.port';
 import type { IdentityService } from './identity.service';
 import type { Sessions } from './identity.sessions';
 
-export const createIdentityPort = (accounts: IdentityService, sessions: Sessions, database: Database): IdentityPort => ({
+export const createIdentityPort = (accounts: IdentityService, sessions: Sessions, database: Database, audit: Audit): IdentityPort => ({
+  buyer: createBuyers(audit),
   async people(ids) {
     const rows = await repository.findUsersByIds(database.db, [...new Set(ids)]);
     return new Map(rows.map((row) => [row.id, { id: row.id, name: row.name, email: row.email, mobileE164: row.mobileE164 }]));

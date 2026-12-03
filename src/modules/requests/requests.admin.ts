@@ -34,7 +34,7 @@ export function createRequestsAdmin(deps: RequestsDeps, shared: RequestsContext)
       const person = people.get(row.userId);
       return {
         ...toCustomOrder(row, { attachments: found.attachments, latest: found.quotations[0] ?? null, orderId: found.order?.id ?? null }),
-        customer: { id: row.userId, name: person?.name ?? 'Unknown customer', email: person?.email ?? '', phoneE164: person?.mobileE164 ?? null },
+        customer: { id: row.userId, name: person?.name ?? 'Unknown customer', email: person?.email ?? null, phoneE164: person?.mobileE164 ?? null },
         contactPhoneE164: row.contactPhoneE164,
         collectionName: found.collectionName,
         productName: found.productName,

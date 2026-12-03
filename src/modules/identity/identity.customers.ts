@@ -61,6 +61,7 @@ export function createCustomerAdmin({ database, audit, accounts }: { database: D
     async sendReset(id: string, reason: string, actor: Actor): Promise<AdminCustomer> {
       const row = await customer(id);
       if (row.status !== 'active') throw conflict('Enable the account first: a disabled account cannot reset its password.');
+      if (!row.email) throw conflict('This customer has no email address, so no link can be sent.');
       await accounts.forgotPassword(row.email, actor.context);
       await database.withTx((tx) =>
         audit.record(tx, { actorUserId: actor.userId, actorRole: 'admin', action: 'customer.reset_sent', entityType: 'user', entityId: id, reason }, actor.context),

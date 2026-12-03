@@ -121,7 +121,7 @@ export function createPaymentsService(deps: PaymentsDeps) {
   async function tell(tx: Tx, account: OrderAccount, person: PersonSummary | undefined, template: NoticeTemplate, title: string, body: string) {
     const path = account.type === 'custom' ? routes.customOrders.detail(account.ref) : routes.orders.detail(account.ref);
     await notifications.notify(tx, { userId: account.userId, type: template, title, body, linkPath: path });
-    if (!person) return;
+    if (!person?.email) return;
     await notifications.queueEmail(tx, {
       template,
       to: person.email,
@@ -138,6 +138,24 @@ export function createPaymentsService(deps: PaymentsDeps) {
   }
 
   const port: PaymentsPort = {
+    async recordForNewOrder(tx, { orderId, amountPaise, method, reference, actorUserId, context }) {
+      const { account, money } = await held(tx, orderId);
+      const balance = Math.max(account.totalPaise - money.paidPaise, 0);
+      if (amountPaise > balance) throw invalid(`The amount received cannot be more than ${rupees(balance)}.`, [{ field: 'payment.amountPaise', issue: `The amount received cannot be more than ${rupees(balance)}.` }]);
+      const kind = amountPaise === balance ? 'offline' : 'advance';
+      const payment = await repository.insertPayment(tx.db, {
+        orderId: account.id,
+        userId: account.userId,
+        kind,
+        method,
+        amountPaise,
+        reference,
+        receivedAt: new Date(),
+        recordedBy: actorUserId,
+      });
+      await settle(tx, account.id);
+      await audit.record(tx, { actorUserId, actorRole: 'admin', action: 'payment.recorded', entityType: 'order', entityId: account.id, after: { paymentId: payment.id, kind, method, amountPaise } }, context);
+    },
     async statement(orderId) {
       const [payments, refunds] = await Promise.all([repository.paymentsOf(database.db, orderId), repository.refundsOf(database.db, orderId)]);
       return {

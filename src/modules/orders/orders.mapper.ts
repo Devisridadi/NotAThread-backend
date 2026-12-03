@@ -105,6 +105,7 @@ export const toListItem = (row: OrderRow, items: ItemRow[], customerName: string
   id: row.id,
   ref: row.ref,
   type: row.type,
+  source: row.source,
   status: row.status,
   paymentStatus: row.paymentStatus,
   customerName,
@@ -128,6 +129,7 @@ export function toAdminOrder(
   const delivery = toDelivery(parts.delivery);
   return {
     ...toOrder(row, parts.items),
+    source: row.source,
     customer: parts.customer,
     history: parts.history.map((event) => ({
       id: event.id,

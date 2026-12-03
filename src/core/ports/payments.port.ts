@@ -1,3 +1,5 @@
+import type { PaymentMethod } from '@nat/contracts/enums';
+import type { RequestContext } from '../audit/audit';
 import type { Tx } from '../db/database';
 
 export interface Statement {
@@ -7,6 +9,14 @@ export interface Statement {
 }
 
 export interface PaymentsPort {
+  /**
+   * Money already received for an order the admin is adding, recorded in the same transaction. No separate
+   * payment email is sent. Refuses an amount above the order's total.
+   */
+  recordForNewOrder(
+    tx: Tx,
+    input: { orderId: string; amountPaise: number; method: PaymentMethod; reference: string | null; actorUserId: string; context: RequestContext },
+  ): Promise<void>;
   /** The entries that count, for a receipt. */
   statement(orderId: string): Promise<Statement>;
   /**

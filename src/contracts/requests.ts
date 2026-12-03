@@ -146,7 +146,7 @@ export const requestNoteSchema = z.object({ body: requiredText('Write a note.', 
 export interface RequestCustomer {
   id: Uuid;
   name: string;
-  email: string;
+  email: string | null;
   phoneE164: string | null;
 }
 

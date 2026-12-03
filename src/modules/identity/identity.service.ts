@@ -198,7 +198,7 @@ export function createIdentityService({ database, audit, sessions, notifications
           await repository.insertResetToken(tx.db, user.id, sha256(token), expiresAt);
           await notifications.queueEmail(tx, {
             template: 'password_reset',
-            to: user.email,
+            to: email,
             data: { name: user.name, resetUrl: resetUrl.toString(), expiresAt: expiresAt.toISOString() },
             relatedEntityType: 'user',
             relatedEntityId: user.id,
@@ -281,7 +281,7 @@ export function createIdentityService({ database, audit, sessions, notifications
           if (!before) throw unauthenticated();
           const changes = {
             ...(input.name !== undefined && input.name !== before.name ? { name: input.name } : {}),
-            ...(input.email !== undefined && input.email !== before.email.toLowerCase() ? { email: input.email } : {}),
+            ...(input.email !== undefined && input.email !== before.email?.toLowerCase() ? { email: input.email } : {}),
             ...(input.mobile !== undefined && input.mobile !== before.mobileE164 ? { mobileE164: input.mobile } : {}),
           };
           if (Object.keys(changes).length === 0) return toUser(before);

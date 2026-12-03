@@ -10,7 +10,8 @@ export const users = pgTable(
     id: id(),
     role: text('role', { enum: ROLES }).notNull(),
     name: text('name').notNull(),
-    email: citext('email').notNull(),
+    /** Empty only for a customer the admin added without one. */
+    email: citext('email'),
     mobileE164: text('mobile_e164'),
     passwordHash: text('password_hash'),
     googleSub: text('google_sub'),
@@ -28,8 +29,8 @@ export const users = pgTable(
     check('users_status_check', sql`${t.status} in ('active', 'disabled')`),
     check('users_name_check', sql`char_length(${t.name}) between 1 and 100`),
     check('users_mobile_check', sql`${t.mobileE164} is null or ${t.mobileE164} ~ '^\\+[1-9][0-9]{7,14}$'`),
-    // Every account can be signed in to somehow.
-    check('users_credential_check', sql`${t.passwordHash} is not null or ${t.googleSub} is not null`),
+    // The admin always signs in somehow. A customer added by the admin has no way in until they set a password.
+    check('users_credential_check', sql`${t.role} = 'customer' or (${t.email} is not null and (${t.passwordHash} is not null or ${t.googleSub} is not null))`),
     check('users_failed_count_check', sql`${t.failedLoginCount} >= 0`),
   ],
 );

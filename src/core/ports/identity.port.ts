@@ -1,5 +1,7 @@
 import type { Address } from '@nat/contracts/entities';
 import type { Role } from '@nat/contracts/enums';
+import type { RequestContext } from '../audit/audit';
+import type { Tx } from '../db/database';
 
 /** Who is making a request. */
 export interface Principal {
@@ -25,11 +27,25 @@ export interface NewAdmin {
 export interface PersonSummary {
   id: string;
   name: string;
-  email: string;
+  /** Null for a customer the admin added without one: nothing can be emailed to them. */
+  email: string | null;
   mobileE164: string | null;
 }
 
+/** Who an order added by the admin is for. */
+export type BuyerInput = { id: string; email?: string } | { name: string; mobile: string; email?: string };
+
+export interface Buyer extends PersonSummary {
+  /** Has a password or Google, so a link to the order works for them. */
+  canSignIn: boolean;
+}
+
 export interface IdentityPort {
+  /**
+   * The customer for an order the admin is adding: an existing one (an email may be added if they have
+   * none) or a new one, whose address is kept. Throws when the mobile or email belongs to someone else.
+   */
+  buyer(tx: Tx, input: BuyerInput, address: Omit<Address, 'id' | 'isDefault' | 'label'>, actor: { userId: string; context: RequestContext }): Promise<Buyer>;
   /** Name, email and mobile of these accounts. Unknown ids are left out. */
   people(ids: string[]): Promise<Map<string, PersonSummary>>;
   /** Ids of customers whose name, email or mobile contains the text (for the admin's order search). */

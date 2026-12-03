@@ -17,7 +17,8 @@ export type Paise = number; // integer INR minor units, never float
 export type IsoDateTime = string; // UTC ISO-8601
 
 export interface User {
-  id: Uuid; role: Role; name: string; email: string;
+  id: Uuid; role: Role; name: string;
+  email: string | null; // null only for customers the admin added without one (WhatsApp and other direct sales)
   mobileE164: string | null; // null only for Google users who have not added one yet
   hasPassword: boolean; hasGoogle: boolean; status: 'active' | 'disabled'; createdAt: IsoDateTime;
 }

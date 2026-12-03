@@ -3,6 +3,7 @@ import {
   adminOrderQuerySchema,
   customerCancelSchema,
   deliveryUpdateSchema,
+  manualOrderSchema,
   orderNoteSchema,
   placeOrderSchema,
   quoteRequestSchema,
@@ -60,6 +61,8 @@ export function createOrdersController(auth: Auth, orders: OrdersService, admin:
         meta: { requestId: res.locals.requestId as string, pagination: { page: query.page, pageSize: query.pageSize, totalItems: total, totalPages: Math.max(1, Math.ceil(total / query.pageSize)) } },
       });
     }) satisfies RequestHandler,
+    adminCreate: (async (req, res) =>
+      sendData(res, await admin.create(validate(manualOrderSchema, req.body), req.get('Idempotency-Key') ?? undefined, actor(req, res)), 201)) satisfies RequestHandler,
     adminGet: (async (req, res) => sendData(res, await admin.get(ref(req)))) satisfies RequestHandler,
     changeStatus: (async (req, res) => sendData(res, await admin.changeStatus(ref(req), validate(statusChangeSchema, req.body), actor(req, res)))) satisfies RequestHandler,
     adminCancel: (async (req, res) => sendData(res, await admin.cancel(ref(req), validate(adminCancelSchema, req.body), actor(req, res)))) satisfies RequestHandler,

@@ -50,6 +50,13 @@
       "when": 1796243176427,
       "tag": "0006_international_addresses",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796281016828,
+      "tag": "0007_direct_orders",
+      "breakpoints": true
     }
   ]
 }

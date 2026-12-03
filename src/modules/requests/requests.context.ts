@@ -80,7 +80,7 @@ export function createRequestsContext(deps: RequestsDeps) {
     message: { type: string; title: string; body: string; email?: { template: NoticeTemplate; lines: string[] } },
   ) {
     await notifications.notify(tx, { userId: row.userId, type: message.type, title: message.title, body: message.body, linkPath: customerPath(row.ref) });
-    if (message.email && person) {
+    if (message.email && person?.email) {
       await notifications.queueEmail(tx, {
         template: message.email.template,
         to: person.email,

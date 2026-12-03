@@ -1,8 +1,10 @@
 /** Checkout, orders (paid before they are confirmed), tracking, and the admin's order management. */
 import { z } from 'zod';
+import { addressSchema, emailSchema, mobileSchema } from './identity/schemas';
+import { PAYMENT_METHODS } from './payments';
 import type { Address, AppliedPromotion, IsoDateTime, Order, PriceBreakdown, Uuid } from './entities';
 import type { CartLine } from './cart';
-import type { OrderStatus, OrderType, PaymentStatus } from './enums';
+import type { OrderStatus, OrderType, PaymentMethod, PaymentStatus } from './enums';
 
 export const ORDER_STATUSES: readonly OrderStatus[] = [
   'placed', 'confirmed', 'in_production', 'quality_check', 'ready_for_delivery', 'out_for_delivery', 'delivered', 'cancelled',
@@ -165,10 +167,63 @@ export const deliveryUpdateSchema = z
     }
   });
 
+/* ---- Orders the admin adds for a sale made outside the website ---- */
+
+export const DIRECT_SOURCES = ['whatsapp', 'instagram', 'phone', 'in_person'] as const;
+export type DirectSource = (typeof DIRECT_SOURCES)[number];
+export type OrderSource = 'website' | DirectSource;
+export const MANUAL_ORDER_MAX_LINES = 30;
+
+const paise = z.number({ error: 'Enter the price in rupees.' }).int('Enter the price in rupees.').min(0, 'Enter the price in rupees.').max(10_000_000, 'That amount is too large.');
+const quantity = z.number({ error: 'Enter the quantity.' }).int('Enter a whole number.').min(1, 'Enter at least 1.').max(100, 'Use at most 100.');
+
+/** A piece from the catalogue, or something typed in (a one-off piece). The price is what was agreed. */
+const manualLine = z.union([
+  z.object({ variantId: z.uuid({ error: 'Choose the product.' }), quantity, unitPricePaise: paise }),
+  z.object({
+    name: z.string({ error: 'Write what was sold.' }).trim().min(1, 'Write what was sold.').max(120, 'Use at most 120 characters.'),
+    quantity,
+    unitPricePaise: paise,
+  }),
+]);
+
+const optionalEmail = z.preprocess((value) => (typeof value === 'string' && value.trim() === '' ? undefined : (value ?? undefined)), emailSchema.optional());
+
+export const manualOrderSchema = z.object({
+  source: z.enum(DIRECT_SOURCES, { error: 'Choose where the order came from.' }),
+  /** Someone already in the shop's customers, or a new person. An email is optional for both. */
+  customer: z.union([
+    z.object({ id: z.uuid({ error: 'Choose the customer.' }), email: optionalEmail }),
+    z.object({
+      name: z.string({ error: 'Enter the customer name.' }).trim().min(1, 'Enter the customer name.').max(100, 'Use at most 100 characters.'),
+      mobile: mobileSchema,
+      email: optionalEmail,
+    }),
+  ]),
+  address: addressSchema,
+  items: z.array(manualLine).min(1, 'Add at least one item.').max(MANUAL_ORDER_MAX_LINES, `Use at most ${MANUAL_ORDER_MAX_LINES} lines.`),
+  /** Null when the delivery charge is not known yet. */
+  deliveryChargePaise: paise.nullable().default(null),
+  /** Money already received. Null when nothing has been paid. */
+  payment: z
+    .object({
+      amountPaise: paise.refine((value) => value > 0, 'Enter the amount received.'),
+      method: z.enum(PAYMENT_METHODS as [PaymentMethod, ...PaymentMethod[]], { error: 'Choose how it was paid.' }),
+      reference: optionalText(120),
+    })
+    .nullable()
+    .default(null),
+  /** An internal note; the customer never sees it. */
+  note: optionalText(1000),
+  /** Email the order to the customer, when they have an email address. */
+  emailCustomer: z.boolean().default(true),
+});
+export type ManualOrderRequest = z.input<typeof manualOrderSchema>;
+
 export interface OrderCustomer {
   id: Uuid;
   name: string;
-  email: string;
+  email: string | null;
   phoneE164: string | null;
 }
 
@@ -188,6 +243,8 @@ export interface InternalNote {
 }
 
 export interface AdminOrder extends Order {
+  /** Where the sale was made. */
+  source: OrderSource;
   customer: OrderCustomer;
   history: StatusChange[];
   notes: InternalNote[];
@@ -205,6 +262,7 @@ export interface AdminOrderListItem {
   id: Uuid;
   ref: string;
   type: OrderType;
+  source: OrderSource;
   status: OrderStatus;
   paymentStatus: PaymentStatus;
   customerName: string;

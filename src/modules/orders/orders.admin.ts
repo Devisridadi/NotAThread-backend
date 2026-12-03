@@ -3,14 +3,24 @@ import type { AdminOrder, AdminOrderListItem } from '@nat/contracts/orders';
 import { confirmationBlock, FINAL_STATUSES, ORDER_TRANSITIONS } from '@nat/contracts/orders';
 import type { adminCancelSchema, adminOrderQuerySchema, deliveryUpdateSchema, statusChangeSchema } from '@nat/contracts/orders';
 import type { OrderStatus } from '@nat/contracts/enums';
+import type { manualOrderSchema } from '@nat/contracts/orders';
+import { routes } from '@nat/contracts/routes';
+import { createHash } from 'node:crypto';
 import { paymentStatusOf } from '@nat/contracts/payments';
 import type { z } from 'zod';
 import type { RequestContext } from '../../core/audit/audit';
 import type { Tx } from '../../core/db/database';
 import { AppError, invalid, notFound } from '../../core/errors/app-error';
+import * as idempotency from '../../core/idempotency/idempotency';
+import { StockShortage } from '../../core/ports/inventory.port';
 import * as repository from './orders.repository';
-import { isDeliveryPending, toAdminOrder, toListItem } from './orders.mapper';
+import { isDeliveryPending, toAdminOrder, toListItem, type PricingSnapshot, type StoredAddress } from './orders.mapper';
 import type { OrdersDeps, OrdersService } from './orders.service';
+
+const CREATE_ROUTE = 'POST /admin/orders';
+const KEY_PATTERN = /^[A-Za-z0-9_-]{8,100}$/;
+/** The largest total the order tables hold. */
+const MAX_TOTAL_PAISE = 2_000_000_000;
 
 export interface Actor {
   userId: string;
@@ -35,7 +45,7 @@ export function createOrdersAdmin(deps: OrdersDeps, customer: OrdersService) {
       history,
       notes,
       delivery,
-      customer: { id: row.userId, name: person?.name ?? 'Unknown customer', email: person?.email ?? '', phoneE164: person?.mobileE164 ?? null },
+      customer: { id: row.userId, name: person?.name ?? 'Unknown customer', email: person?.email ?? null, phoneE164: person?.mobileE164 ?? null },
       allReadyMade: items.length > 0 && items.every((item) => variants.find((variant) => variant.variantId === item.variantId)?.fulfilmentType === 'ready_made'),
     });
   }
@@ -57,6 +67,106 @@ export function createOrdersAdmin(deps: OrdersDeps, customer: OrdersService) {
   };
 
   return {
+    /**
+     * An order for a sale made outside the website (WhatsApp and the like). The prices are what the admin
+     * agreed; stock, history, money and the audit trail follow the same rules as a website order.
+     */
+    async create(input: z.output<typeof manualOrderSchema>, key: string | undefined, actor: Actor): Promise<AdminOrder> {
+      if (!key || !KEY_PATTERN.test(key)) {
+        throw new AppError(400, 'VALIDATION_ERROR', 'The Idempotency-Key header is missing or not valid.', [{ field: 'Idempotency-Key', issue: 'required' }]);
+      }
+      const claim = { userId: actor.userId, route: CREATE_ROUTE, key, requestHash: createHash('sha256').update(JSON.stringify(input)).digest('hex') };
+      const variants = await catalog.variants(input.items.flatMap((item) => ('variantId' in item ? [item.variantId] : [])));
+      const lines = input.items.map((item, index) => {
+        const money = { unitPricePaise: item.unitPricePaise, quantity: item.quantity, lineTotalPaise: item.unitPricePaise * item.quantity };
+        if (!('variantId' in item)) return { ...money, productId: null, variantId: null, nameSnapshot: item.name, variantSnapshot: null, stocked: false };
+        const variant = variants.find((found) => found.variantId === item.variantId);
+        if (!variant) throw invalid('One of the products was not found.', [{ field: `items.${index}.variantId`, issue: 'That product was not found.' }]);
+        return { ...money, productId: variant.productId, variantId: variant.variantId, nameSnapshot: variant.name, variantSnapshot: variant.variantLabel, stocked: variant.fulfilmentType === 'ready_made' };
+      });
+      const subtotalPaise = lines.reduce((sum, line) => sum + line.lineTotalPaise, 0);
+      const charge = input.deliveryChargePaise;
+      const totalPaise = subtotalPaise + (charge ?? 0);
+      if (totalPaise > MAX_TOTAL_PAISE) throw invalid('That order total is too large.');
+      const { label: _label, isDefault: _isDefault, phone, line2, landmark, ...rest } = input.address;
+      const stored: StoredAddress = { ...rest, phoneE164: phone, line2: line2 || null, landmark: landmark || null };
+
+      const orderId = await database.withTx(async (tx) => {
+        const claimed = await idempotency.claim(tx.db, claim);
+        if (claimed.state === 'mismatch') throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This request key was already used for a different order.');
+        if (claimed.state === 'replay') return (claimed.body as { orderId: string }).orderId;
+
+        const buyer = await identity.buyer(tx, input.customer, stored, actor);
+        const order = await repository.insertOrder(tx.db, {
+          userId: buyer.id,
+          source: input.source,
+          addressSnapshot: stored,
+          subtotalPaise,
+          discountPaise: 0,
+          deliveryChargePaise: charge ?? 0,
+          deliveryOverridePaise: charge,
+          taxPaise: 0,
+          totalPaise,
+          paymentStatus: paymentStatusOf(totalPaise, 0, 0),
+          pricingSnapshot: {
+            breakdown: { subtotalPaise, discountPaise: 0, deliveryChargePaise: charge ?? 0, taxPaise: 0, totalPaise, appliedPromotions: [], deliveryRule: charge === null ? 'to_be_quoted' : 'admin_override' },
+            couponCode: null,
+            customerNote: null,
+          } satisfies PricingSnapshot,
+          placedAt: new Date(),
+        });
+        const items = await repository.insertItems(tx.db, lines.map(({ stocked: _stocked, ...line }) => ({ ...line, orderId: order.id, customisation: null })));
+        await repository.insertHistory(tx.db, { orderId: order.id, fromStatus: null, toStatus: 'placed', actorUserId: actor.userId, actorRole: 'admin' });
+
+        const stocked = items.filter((_item, index) => lines[index]!.stocked);
+        try {
+          await deps.inventory.take(
+            tx,
+            stocked.flatMap((item) => (item.variantId ? [{ variantId: item.variantId, quantity: item.quantity, orderItemId: item.id }] : [])),
+            actor.userId,
+          );
+        } catch (error) {
+          if (!(error instanceof StockShortage)) throw error;
+          const name = lines.find((line) => line.variantId === error.variantId)?.nameSnapshot ?? 'This piece';
+          throw new AppError(409, 'OUT_OF_STOCK', error.available > 0 ? `Only ${error.available} left of ${name}.` : `${name} is sold out.`);
+        }
+        if (input.note) await repository.insertNote(tx.db, { orderId: order.id, authorUserId: actor.userId, body: input.note });
+        if (input.payment) await deps.payments().recordForNewOrder(tx, { orderId: order.id, ...input.payment, actorUserId: actor.userId, context: actor.context });
+        await customer.queueReceipt(tx, order.id);
+        await deps.notifications.notify(tx, { userId: buyer.id, type: 'order_status', title: 'Order added', body: `We have added order ${order.ref} to your account.`, linkPath: customer.pathOf(order) });
+        if (input.emailCustomer && buyer.email) {
+          const rupees = (paise: number) => `Rs. ${(paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+          await deps.notifications.queueEmail(tx, {
+            template: 'order_status',
+            to: buyer.email,
+            data: {
+              subject: `Your order ${order.ref}`,
+              name: buyer.name,
+              lines: [
+                `We have recorded your order ${order.ref}.`,
+                ...items.map((item) => `${item.quantity} x ${item.nameSnapshot}: ${rupees(item.lineTotalPaise)}`),
+                charge === null ? `Total ${rupees(totalPaise)}, before the delivery charge.` : `Total ${rupees(totalPaise)}, including delivery.`,
+                ...(input.payment ? [`Received ${rupees(input.payment.amountPaise)}.`] : []),
+                ...(buyer.canSignIn ? [] : ['To see your order on our website, use "Forgot password" with this email address and set a password.']),
+              ],
+              linkUrl: buyer.canSignIn ? customer.pageOf(order) : new URL(routes.auth.forgotPassword(), deps.appBaseUrl).toString(),
+              linkLabel: buyer.canSignIn ? 'See your order' : 'Set a password',
+            },
+            relatedEntityType: 'order',
+            relatedEntityId: order.id,
+          });
+        }
+        await audit.record(
+          tx,
+          { actorUserId: actor.userId, actorRole: 'admin', action: 'order.added_by_admin', entityType: 'order', entityId: order.id, after: { ref: order.ref, source: input.source, totalPaise, items: items.length } },
+          actor.context,
+        );
+        await idempotency.finish(tx.db, { userId: actor.userId, route: CREATE_ROUTE, key, status: 201, body: { orderId: order.id } });
+        return order.id;
+      });
+      return view((await repository.findOrder(database.db, repository.byIdOrRef(orderId)))!);
+    },
+
     async receipt(idOrRef: string) {
       const row = await repository.findOrder(database.db, repository.byIdOrRef(idOrRef));
       if (!row) throw notFound('That order was not found.');
@@ -107,7 +217,7 @@ export function createOrdersAdmin(deps: OrdersDeps, customer: OrdersService) {
             history: history.filter((item) => item.orderId === row.id),
             notes: notes.filter((item) => item.orderId === row.id),
             delivery: deliveries.find((item) => item.orderId === row.id) ?? null,
-            customer: { id: row.userId, name: person?.name ?? 'Unknown customer', email: person?.email ?? '', phoneE164: person?.mobileE164 ?? null },
+            customer: { id: row.userId, name: person?.name ?? 'Unknown customer', email: person?.email ?? null, phoneE164: person?.mobileE164 ?? null },
             allReadyMade: mine.length > 0 && mine.every((item) => variants.find((variant) => variant.variantId === item.variantId)?.fulfilmentType === 'ready_made'),
           });
         }),
@@ -156,7 +266,7 @@ export function createOrdersAdmin(deps: OrdersDeps, customer: OrdersService) {
         const news = NEWS[input.toStatus];
         if (news) {
           await deps.notifications.notify(tx, { userId: order.userId, type: 'order_status', title: news.title, body: news.body(order.ref), linkPath: customer.pathOf(order) });
-          if (news.email && person) {
+          if (news.email && person?.email) {
             await deps.notifications.queueEmail(tx, {
               template: 'order_status',
               to: person.email,
@@ -252,7 +362,7 @@ export function createOrdersAdmin(deps: OrdersDeps, customer: OrdersService) {
           const due = Math.max(updated.totalPaise - updated.paidPaise, 0);
           const body = `The delivery charge for order ${order.ref} is ${rupees(input.deliveryChargePaise)}. The total is now ${rupees(updated.totalPaise)}${due > 0 ? `, with ${rupees(due)} to pay` : ''}.`;
           await deps.notifications.notify(tx, { userId: order.userId, type: 'order_status', title, body, linkPath: customer.pathOf(order) });
-          if (person) {
+          if (person?.email) {
             await deps.notifications.queueEmail(tx, {
               template: 'order_status',
               to: person.email,

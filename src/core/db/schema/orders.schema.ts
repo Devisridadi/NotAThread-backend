@@ -9,6 +9,7 @@ const ORDER_TYPES = ['regular', 'custom'] as const;
 const ORDER_STATUS = [
   'placed', 'confirmed', 'in_production', 'quality_check', 'ready_for_delivery', 'out_for_delivery', 'delivered', 'cancelled',
 ] as const;
+const ORDER_SOURCES = ['website', 'whatsapp', 'instagram', 'phone', 'in_person'] as const;
 const PAYMENT_STATUS = ['unpaid', 'partially_paid', 'paid', 'partially_refunded', 'refunded'] as const;
 
 export const orders = pgTable(
@@ -19,6 +20,8 @@ export const orders = pgTable(
     ref: text('ref').notNull().default(sql`next_order_ref()`),
     type: text('type', { enum: ORDER_TYPES }).notNull().default('regular'),
     userId: uuid('user_id').notNull().references(() => users.id), // xmod
+    /** Where the sale was made. Anything but the website was added by the admin. */
+    source: text('source', { enum: ORDER_SOURCES }).notNull().default('website'),
     status: text('status', { enum: ORDER_STATUS }).notNull().default('placed'),
     paymentStatus: text('payment_status', { enum: PAYMENT_STATUS }).notNull().default('unpaid'),
     addressSnapshot: jsonb('address_snapshot').notNull(),
@@ -50,6 +53,7 @@ export const orders = pgTable(
     index('orders_quotation_idx').on(t.quotationVersionId),
     index('orders_cancelled_by_idx').on(t.cancelledBy),
     check('orders_type_check', sql`${t.type} in (${inList(ORDER_TYPES)})`),
+    check('orders_source_check', sql`${t.source} in (${inList(ORDER_SOURCES)})`),
     check('orders_status_check', sql`${t.status} in (${inList(ORDER_STATUS)})`),
     check('orders_payment_status_check', sql`${t.paymentStatus} in (${inList(PAYMENT_STATUS)})`),
     check(

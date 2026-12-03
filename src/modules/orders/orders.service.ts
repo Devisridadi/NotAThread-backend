@@ -42,7 +42,7 @@ export interface OrdersDeps {
   inventory: InventoryPort;
   pricing: PricingPort;
   cart: CartPort;
-  identity: Pick<IdentityPort, 'people' | 'searchPeople' | 'address'>;
+  identity: Pick<IdentityPort, 'people' | 'searchPeople' | 'address' | 'buyer'>;
   notifications: NotificationsPort;
   queue: Queue;
   storage: Storage;
@@ -206,7 +206,7 @@ export function createOrdersService(deps: OrdersDeps) {
       },
       context,
     );
-    if (person) {
+    if (person?.email) {
       await notifications.queueEmail(tx, {
         template: 'order_cancelled',
         to: person.email,
@@ -369,7 +369,7 @@ export function createOrdersService(deps: OrdersDeps) {
           deliverTo: `${stored.recipientName}, ${oneLine(stored)}`,
           deliveryPending,
         };
-        if (person) {
+        if (person?.email) {
           await notifications.queueEmail(tx, {
             template: 'order_placed',
             to: person.email,
