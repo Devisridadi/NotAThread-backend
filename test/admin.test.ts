@@ -105,13 +105,6 @@ describe('admin sign-in', () => {
     expect((await signIn('', undefined, 'bad')).status).toBe(400);
   });
 
-  it('allows five wrong tries in 15 minutes for one address and email', async () => {
-    await harness.services.identity.createAdmin(ADMIN_ACCOUNT);
-    const browser = new Browser(harness, 'admin');
-    for (let index = 0; index < 5; index += 1) expect((await signIn('wrong', browser)).status).toBe(401);
-    expect((await signIn(ADMIN_ACCOUNT.password, browser)).status).toBe(429);
-  });
-
   it('limits one address more strictly than the customer sign-in', async () => {
     const browser = new Browser(harness, 'admin');
     for (let index = 0; index < 15; index += 1) {
@@ -120,36 +113,13 @@ describe('admin sign-in', () => {
     expect((await signIn('wrong', browser, 'guess99@example.com')).status).toBe(429);
   });
 
-  it('pauses the account longer after each further five wrong tries', async () => {
+  it('never locks the account, however many wrong tries there were', async () => {
     await harness.services.identity.createAdmin(ADMIN_ACCOUNT);
-    const minutesLocked = async () => {
-      const [row] = await harness.sql<{ minutes: number }>(
-        'SELECT round(extract(epoch FROM locked_until - now()) / 60)::int AS minutes FROM users',
-      );
-      return row!.minutes;
-    };
-    const fiveWrong = async () => {
-      for (let index = 0; index < 5; index += 1) expect((await signIn('wrong')).status).toBe(401);
-    };
-
-    await fiveWrong();
-    expect(await minutesLocked()).toBe(15);
-    const refused = await signIn(ADMIN_ACCOUNT.password);
-    const unknown = await signIn('wrong', undefined, 'nobody@example.com');
-    expect(refused.status).toBe(401);
-    expect(refused.body.error.message).toBe(unknown.body.error.message);
-    // Tries during the pause do not add to it.
-    expect(await minutesLocked()).toBe(15);
-
-    await harness.sql("UPDATE users SET locked_until = now() - interval '1 second'");
-    await fiveWrong();
-    expect(await minutesLocked()).toBe(30);
-
-    await harness.sql("UPDATE users SET locked_until = now() - interval '1 second'");
+    // A new address each time, so the address limit does not come into it.
+    for (let index = 0; index < 12; index += 1) expect((await signIn('wrong')).status).toBe(401);
     expect((await signIn(ADMIN_ACCOUNT.password)).status).toBe(200);
-    const [row] = await harness.sql('SELECT failed_login_count, locked_until FROM users');
-    expect(row).toEqual({ failed_login_count: 0, locked_until: null });
-    expect(await harness.sql("SELECT 1 FROM audit_logs WHERE action = 'auth.admin.login_failed'")).not.toHaveLength(0);
+    expect(await harness.sql("SELECT 1 FROM audit_logs WHERE action = 'auth.account_locked'")).toHaveLength(0);
+    expect(await harness.sql("SELECT 1 FROM audit_logs WHERE action = 'auth.admin.login_failed'")).toHaveLength(12);
   });
 });
 

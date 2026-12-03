@@ -68,10 +68,7 @@ export function createLimiters() {
       limiter({ windowMs: 15 * MINUTE, limit: 30, key: address, failuresOnly: true }),
       limiter({ windowMs: 15 * MINUTE, limit: 5, key: (req) => `${address(req)}:${bodyKey(req, 'mobile')}`, failuresOnly: true }),
     ],
-    adminLogin: [
-      limiter({ windowMs: 15 * MINUTE, limit: 15, key: address, failuresOnly: true }),
-      limiter({ windowMs: 15 * MINUTE, limit: 5, key: (req) => `${address(req)}:${bodyKey(req, 'email')}`, failuresOnly: true }),
-    ],
+    adminLogin: [limiter({ windowMs: 15 * MINUTE, limit: 15, key: address, failuresOnly: true })],
     register: limiter({ windowMs: HOUR, limit: 10, key: address }),
     forgotPassword: [
       limiter({ windowMs: HOUR, limit: 5, key: address }),

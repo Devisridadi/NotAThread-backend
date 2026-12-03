@@ -88,7 +88,7 @@ const PRODUCTS: SampleProduct[] = [
   { slug: 'cloud-desk-mat', name: 'Cloud Desk Mat', collection: 'mini-crafts', subcategory: 'mats', type: 'ready_made', variants: [{ colour: 'White', rupees: 1499, stock: 5 }] },
 ];
 
-/** The sample pictures that ship with the web app (cut-outs and one photograph). */
+/** The sample pictures that ship with the web app (cut-outs and photographs). */
 const SAMPLE_PICTURES = join(dirname(fileURLToPath(import.meta.url)), '../../web/public/images');
 const COLLECTION_PICTURES: Record<string, [file: string, alt: string]> = {
   wedding: ['collections/wedding-monogram.webp', 'Tufted wedding monogram reading S and S, with a floral border'],
@@ -106,6 +106,14 @@ const PRODUCT_PICTURES: Record<string, [file: string, alt: string]> = {
   'bow-mirror-frame': ['collections/frame-bow-mirror.webp', 'Bow Mirror Frame'],
   'game-controller-mats': ['collections/mini-game-pads.webp', 'Game Controller Mats'],
   'web-hero-round-rug': ['collections/rug-web-hero.webp', 'Web Hero Round Rug'],
+  // Stand-ins: the nearest photograph there is, until these pieces have their own.
+  'tufted-coaster-set': ['photos/detail-yarn.jpg', 'Tufted Coaster Set'],
+  'mini-bag-charm': ['photos/studio-craft.jpg', 'Mini Bag Charm'],
+  'name-board-classic': ['photos/wedding-rug.jpg', 'Classic Name Board'],
+  'floral-initials-name-board': ['photos/detail-wedding.jpg', 'Floral Initials Name Board'],
+  'window-cat-portrait': ['photos/detail-pet.jpg', 'Window Cat Portrait'],
+  'sunburst-round-rug': ['photos/hero-rug.jpg', 'Sunburst Round Rug'],
+  'cloud-desk-mat': ['photos/detail-rug.jpg', 'Cloud Desk Mat'],
 };
 
 /** Stores one sample picture the way an upload would, and returns its file id. Run again, it reuses it. */

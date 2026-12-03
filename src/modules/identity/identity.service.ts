@@ -26,16 +26,13 @@ const MINUTE = 60_000;
 const RESET_LINK_MINUTES = 30;
 const CUSTOMER_LOCK_AFTER = 10;
 const CUSTOMER_LOCK_MINUTES = 15;
-/** An admin is paused after every fifth wrong try in a row: 15 min, then 30, 60 and so on. */
-const ADMIN_LOCK_EVERY = 5;
-const ADMIN_LOCK_MAX_MINUTES = 24 * 60;
 /** "Forgot password" always takes at least this long, whether or not an account exists. */
 const FORGOT_MIN_MS = 400;
 const KEEP_ENDED_DAYS = 7;
 
 export const CUSTOMER_REFUSED =
   'Mobile number or password is not right. After many wrong tries, sign-in pauses for a while; you can reset your password.';
-export const ADMIN_REFUSED = 'Email or password is not right. After several wrong tries, sign-in pauses for a while.';
+export const ADMIN_REFUSED = 'Email or password is not right.';
 const REGISTER_REFUSED =
   'We could not create an account with these details. If you already have one, sign in or reset your password.';
 const LINK_ENDED = 'This reset link is no longer valid. Ask for a new one.';
@@ -51,7 +48,9 @@ export interface IdentityServiceDeps {
 export type IdentityService = ReturnType<typeof createIdentityService>;
 
 export function createIdentityService({ database, audit, sessions, notifications, settings }: IdentityServiceDeps) {
-  const locked = (user: repository.UserRow) => user.lockedUntil !== null && user.lockedUntil.getTime() > Date.now();
+  // Only customer accounts lock (the owner's choice). Admin sign-in keeps the per-address limit.
+  const locked = (user: repository.UserRow) =>
+    user.role === 'customer' && user.lockedUntil !== null && user.lockedUntil.getTime() > Date.now();
 
   /** Checks a password for sign-in. Every refusal looks the same and is recorded. */
   async function checkSignIn(
@@ -70,17 +69,12 @@ export function createIdentityService({ database, audit, sessions, notifications
       // Tries during a pause are refused and recorded, but do not make the pause longer.
       if (candidate && !locked(candidate)) {
         const failures = await repository.addFailedLogin(tx.db, candidate.id);
-        let minutes = 0;
-        if (role === 'customer' && failures >= CUSTOMER_LOCK_AFTER) minutes = CUSTOMER_LOCK_MINUTES;
-        if (role === 'admin' && failures % ADMIN_LOCK_EVERY === 0) {
-          minutes = Math.min(ADMIN_LOCK_MAX_MINUTES, 15 * 2 ** (failures / ADMIN_LOCK_EVERY - 1));
-        }
-        if (minutes > 0) {
+        if (role === 'customer' && failures >= CUSTOMER_LOCK_AFTER) {
           lockedNow = true;
+          // Counting starts afresh after the pause.
           await repository.updateUser(tx.db, candidate.id, {
-            lockedUntil: new Date(Date.now() + minutes * MINUTE),
-            // A customer starts counting afresh after the pause; an admin's pauses keep growing.
-            ...(role === 'customer' ? { failedLoginCount: 0 } : {}),
+            lockedUntil: new Date(Date.now() + CUSTOMER_LOCK_MINUTES * MINUTE),
+            failedLoginCount: 0,
           });
         }
       }
