@@ -73,13 +73,13 @@ describe('page content', () => {
 });
 
 describe('business settings', () => {
-  it('start empty, are shown on the site once saved, and drive the alert emails', async () => {
+  it('start with the shop number, are shown on the site once saved, and drive the alert emails', async () => {
     const s = await placedOrder(harness);
-    expect(await publicGet('/site-settings')).toEqual({ whatsappE164: null, phoneE164: null, email: null, instagramUrl: null, serviceAreas: ['Visakhapatnam', 'Anakapalli'] });
+    expect(await publicGet('/site-settings')).toEqual({ whatsappE164: '+919014202554', phoneE164: '+919014202554', email: null, instagramUrl: null, serviceAreas: ['Visakhapatnam', 'Anakapalli'] });
     const saved = await s.owner.put('/admin/site-settings', settingsBody({ phoneE164: '98765 00000', email: 'Hello@Shop.example', adminNotifyEmail: 'owner@shop.example', showStockNumbers: true }));
     expect(saved.body.data).toMatchObject({ phoneE164: '+919876500000', email: 'hello@shop.example' });
     const site = await publicGet('/site-settings');
-    expect(site).toMatchObject({ phoneE164: '+919876500000', email: 'hello@shop.example', whatsappE164: null });
+    expect(site).toMatchObject({ phoneE164: '+919876500000', email: 'hello@shop.example', whatsappE164: '+919014202554' });
     expect(site).not.toHaveProperty('adminNotifyEmail');
     expect((await publicGet('/products/plum-coaster')).product.variants[0].stockQuantity).toBe(4);
     await harness.sql('DELETE FROM email_deliveries');

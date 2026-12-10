@@ -91,10 +91,13 @@ export const DEFAULT_HOME: HomeSaved = {
   homeOfferIds: [],
 };
 
-/** Contact details stay empty until the owner enters them: none are ever invented. */
+/**
+ * The owner's own WhatsApp and phone number (given on 3 December 2026), shown until Admin, Settings saves
+ * others. Email and Instagram stay empty until the owner enters them: none are ever invented.
+ */
 export const DEFAULT_SITE: SiteSettings = {
-  whatsappE164: null,
-  phoneE164: null,
+  whatsappE164: '+919014202554',
+  phoneE164: '+919014202554',
   email: null,
   instagramUrl: null,
   serviceAreas: ['Visakhapatnam', 'Anakapalli'],
