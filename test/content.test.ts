@@ -75,7 +75,7 @@ describe('page content', () => {
 describe('business settings', () => {
   it('start with the shop number, are shown on the site once saved, and drive the alert emails', async () => {
     const s = await placedOrder(harness);
-    expect(await publicGet('/site-settings')).toEqual({ whatsappE164: '+919014202554', phoneE164: '+919014202554', email: null, instagramUrl: null, serviceAreas: ['Visakhapatnam', 'Anakapalli'] });
+    expect(await publicGet('/site-settings')).toEqual({ whatsappE164: '+919014202554', phoneE164: '+919014202554', email: 'notathreadofficial@gmail.com', instagramUrl: 'https://www.instagram.com/notathreadofficial/', socialLinks: [], serviceAreas: ['Visakhapatnam', 'Anakapalli'] });
     const saved = await s.owner.put('/admin/site-settings', settingsBody({ phoneE164: '98765 00000', email: 'Hello@Shop.example', adminNotifyEmail: 'owner@shop.example', showStockNumbers: true }));
     expect(saved.body.data).toMatchObject({ phoneE164: '+919876500000', email: 'hello@shop.example' });
     const site = await publicGet('/site-settings');
@@ -92,6 +92,25 @@ describe('business settings', () => {
     expect(await harness.sql("SELECT 1 FROM email_deliveries WHERE template = 'enquiry_received'")).toHaveLength(0);
     expect(await harness.sql("SELECT after FROM audit_logs WHERE action = 'settings.changed'")).not.toHaveLength(0);
     expect(JSON.stringify(await harness.sql("SELECT after FROM audit_logs WHERE action = 'settings.changed'"))).not.toContain('9876500000');
+  });
+
+  it('keep extra social pages in order, and refuse a link to the wrong site or a repeated site', async () => {
+    const s = await placedOrder(harness);
+    const links = [
+      { platform: 'youtube', url: 'https://www.youtube.com/@notathread' },
+      { platform: 'facebook', url: 'https://m.facebook.com/notathread' },
+    ];
+    expect((await s.owner.put('/admin/site-settings', settingsBody({ socialLinks: links }))).status).toBe(200);
+    expect((await publicGet('/site-settings')).socialLinks).toEqual(links);
+    for (const bad of [
+      [{ platform: 'youtube', url: 'https://evil.example/youtube.com' }],
+      [{ platform: 'youtube', url: 'http://youtube.com/@notathread' }],
+      [{ platform: 'myspace', url: 'https://myspace.com/x' }],
+      [links[0], links[0]],
+    ]) {
+      expect((await s.owner.put('/admin/site-settings', settingsBody({ socialLinks: bad }))).status, JSON.stringify(bad)).toBe(400);
+    }
+    expect((await publicGet('/site-settings')).socialLinks).toEqual(links);
   });
 
   it('refuses bad values and everyone but the admin', async () => {

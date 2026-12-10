@@ -147,12 +147,33 @@ export interface LandingContent {
   bulk: BulkContent;
 }
 
+/** Social pages beside Instagram, which has its own field. Each is optional and added in Admin, Settings. */
+export const SOCIAL_PLATFORMS = {
+  youtube: { label: 'YouTube', hosts: ['youtube.com', 'youtu.be'] },
+  facebook: { label: 'Facebook', hosts: ['facebook.com', 'fb.com'] },
+  pinterest: { label: 'Pinterest', hosts: ['pinterest.com', 'pinterest.co.in', 'pin.it'] },
+  x: { label: 'X (Twitter)', hosts: ['x.com', 'twitter.com'] },
+  threads: { label: 'Threads', hosts: ['threads.net', 'threads.com'] },
+  linkedin: { label: 'LinkedIn', hosts: ['linkedin.com'] },
+  snapchat: { label: 'Snapchat', hosts: ['snapchat.com'] },
+  telegram: { label: 'Telegram', hosts: ['t.me', 'telegram.me'] },
+} as const;
+export type SocialPlatform = keyof typeof SOCIAL_PLATFORMS;
+export const SOCIAL_PLATFORM_KEYS = Object.keys(SOCIAL_PLATFORMS) as SocialPlatform[];
+
+export interface SocialLink {
+  platform: SocialPlatform;
+  url: string;
+}
+
 /** Edited by the admin in site_settings. A null value means "not configured yet". */
 export interface SiteSettings {
   whatsappE164: string | null;
   phoneE164: string | null;
   email: string | null;
   instagramUrl: string | null;
+  /** Other social pages, in the order the admin listed them. */
+  socialLinks: SocialLink[];
   serviceAreas: string[];
 }
 

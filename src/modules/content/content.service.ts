@@ -100,8 +100,8 @@ export function createContentService(deps: ContentDeps) {
     settings,
 
     async site(): Promise<SiteSettings> {
-      const { whatsappE164, phoneE164, email, instagramUrl, serviceAreas } = await settings();
-      return { whatsappE164, phoneE164, email, instagramUrl, serviceAreas };
+      const { whatsappE164, phoneE164, email, instagramUrl, socialLinks, serviceAreas } = await settings();
+      return { whatsappE164, phoneE164, email, instagramUrl, socialLinks, serviceAreas };
     },
 
     async saveSettings(input: z.output<typeof settingsSchema>, actor: Actor): Promise<StoreSettings> {

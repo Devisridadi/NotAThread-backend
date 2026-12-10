@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import type { IsoDateTime, Uuid } from '../entities';
 import { mobileSchema } from '../identity/schemas';
-import type { LandingSectionKey, SiteSettings } from './landing';
+import { SOCIAL_PLATFORM_KEYS, SOCIAL_PLATFORMS, type LandingSectionKey, type SiteSettings, type SocialPlatform } from './landing';
 
 export const STORY_MIN_PICTURES = 6;
 export const STORY_MAX_PICTURES = 12;
@@ -154,6 +154,28 @@ const optionalEmail = z
   .pipe(z.union([z.literal(''), z.email('Enter a valid email address.')]))
   .transform((value) => value || null);
 
+export const SOCIAL_LINKS_MAX = SOCIAL_PLATFORM_KEYS.length;
+
+/** The address must start with https:// and belong to the chosen site, so a link cannot point elsewhere by mistake. */
+const socialLinkSchema = z
+  .object({
+    platform: z.enum(SOCIAL_PLATFORM_KEYS as [SocialPlatform, ...SocialPlatform[]], { error: 'Choose the site.' }),
+    url: z.string({ error: 'Enter the page link.' }).trim().min(1, 'Enter the page link.').max(300, 'Use at most 300 characters.'),
+  })
+  .superRefine((value, context) => {
+    const { label, hosts } = SOCIAL_PLATFORMS[value.platform];
+    let host = '';
+    try {
+      const url = new URL(value.url);
+      host = url.protocol === 'https:' ? url.hostname.toLowerCase().replace(/^(www|m)\./, '') : '';
+    } catch {
+      host = '';
+    }
+    if (!(hosts as readonly string[]).some((item) => host === item || host.endsWith(`.${item}`))) {
+      context.addIssue({ code: 'custom', path: ['url'], message: `Use the full ${label} link, starting with https://${hosts[0]}/` });
+    }
+  });
+
 export const settingsSchema = z.object({
   whatsappE164: optionalMobile,
   phoneE164: optionalMobile,
@@ -165,6 +187,11 @@ export const settingsSchema = z.object({
     .transform((value) => value || '')
     .pipe(z.union([z.literal(''), z.string().regex(/^https:\/\/(www\.)?instagram\.com\/[A-Za-z0-9._]+\/?$/, 'Use the full profile link, such as https://www.instagram.com/yourname')]))
     .transform((value) => value || null),
+  socialLinks: z
+    .array(socialLinkSchema)
+    .max(SOCIAL_LINKS_MAX)
+    .default([])
+    .refine((links) => new Set(links.map((link) => link.platform)).size === links.length, 'Each site can be added once.'),
   adminNotifyEmail: optionalEmail,
   /** How a customer pays the shop directly (UPI, bank account, PayPal). Shown only on an order with money due. */
   paymentInstructions: z.string().trim().max(2000, 'Use at most 2000 characters.').default(''),

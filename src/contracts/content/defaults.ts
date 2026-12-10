@@ -92,14 +92,15 @@ export const DEFAULT_HOME: HomeSaved = {
 };
 
 /**
- * The owner's own WhatsApp and phone number (given on 3 December 2026), shown until Admin, Settings saves
- * others. Email and Instagram stay empty until the owner enters them: none are ever invented.
+ * The owner's own WhatsApp and phone number (given on 3 December 2026), Instagram page and email
+ * (10 December), shown until Admin, Settings saves others. Nothing here is invented.
  */
 export const DEFAULT_SITE: SiteSettings = {
   whatsappE164: '+919014202554',
   phoneE164: '+919014202554',
-  email: null,
-  instagramUrl: null,
+  email: 'notathreadofficial@gmail.com',
+  instagramUrl: 'https://www.instagram.com/notathreadofficial/',
+  socialLinks: [],
   serviceAreas: ['Visakhapatnam', 'Anakapalli'],
 };
 
