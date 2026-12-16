@@ -49,7 +49,7 @@ export const DEFAULT_LANDING: LandingSaved = {
       { label: 'Share a reference', title: 'Share a reference picture', body: 'A photograph or sketch shows us the face, shape or mood you want.', examples: 'Your pet, A couple, Your room, A sketch' },
       { label: 'Pick your options', title: 'Size, colours and design', body: 'Tell us how large it should be, which colours you like and the style you prefer.', examples: 'Size, Yarn colours, Shape, Names and dates' },
       { label: 'Describe it', title: 'Tell us about it', body: 'Add anything we should know: who it is for, where it will go and when you need it.', examples: 'The occasion, The room, The date' },
-      { label: 'Request a quote', title: 'Ask for your quotation', body: 'We review your request and send a price to your account. You choose whether to accept it.', examples: 'Review, Quotation, Your decision' },
+      { label: 'Request a quote', title: 'Ask for your quotation', body: 'We review your request and send you a price on WhatsApp. You choose whether to go ahead.', examples: 'Review, Quotation, Your decision' },
     ],
     ctaLabel: 'Start your custom order',
   },
