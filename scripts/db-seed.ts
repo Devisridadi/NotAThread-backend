@@ -86,6 +86,13 @@ const PRODUCTS: SampleProduct[] = [
   { slug: 'window-cat-portrait', name: 'Window Cat Portrait', collection: 'pet-portraits', subcategory: 'cat-portraits', type: 'quotation_only' },
   { slug: 'sunburst-round-rug', name: 'Sunburst Round Rug', collection: 'custom-rugs', subcategory: 'character-rugs', type: 'made_to_order', leadTimeDays: 12, variants: [{ size: '75 cm round', rupees: 6999 }] },
   { slug: 'cloud-desk-mat', name: 'Cloud Desk Mat', collection: 'mini-crafts', subcategory: 'mats', type: 'ready_made', variants: [{ colour: 'White', rupees: 1499, stock: 5 }] },
+  { slug: 'anniversary-name-plaque', name: 'Anniversary Name Plaque', collection: 'wedding', subcategory: 'name-boards', type: 'made_to_order', leadTimeDays: 8, variants: [{ size: '40 × 25 cm', rupees: 3999 }] },
+  { slug: 'floral-couple-wall-hanging', name: 'Floral Couple Wall Hanging', collection: 'wedding', subcategory: 'couple-monograms', type: 'made_to_order', leadTimeDays: 12, variants: [{ size: '50 cm round', rupees: 6499 }] },
+  { slug: 'round-mirror-frame', name: 'Round Mirror Frame', collection: 'custom-frames', subcategory: 'mirror-frames', type: 'made_to_order', leadTimeDays: 12, variants: [{ size: '40 cm', rupees: 5499 }] },
+  { slug: 'sports-number-frame', name: 'Sports Number Frame', collection: 'custom-frames', subcategory: 'jersey-frames', type: 'quotation_only' },
+  { slug: 'dog-portrait-keepsake', name: 'Dog Portrait Keepsake', collection: 'pet-portraits', subcategory: 'dog-portraits', type: 'quotation_only' },
+  { slug: 'pet-memorial-portrait', name: 'Pet Memorial Portrait', collection: 'pet-portraits', subcategory: 'cat-portraits', type: 'quotation_only' },
+  { slug: 'heart-shaped-rug', name: 'Heart Shaped Rug', collection: 'custom-rugs', subcategory: 'character-rugs', type: 'made_to_order', leadTimeDays: 14, variants: [{ size: '70 × 70 cm', rupees: 7499 }] },
 ];
 
 /** The sample pictures that ship with the web app (cut-outs and photographs). */
@@ -114,6 +121,13 @@ const PRODUCT_PICTURES: Record<string, [file: string, alt: string]> = {
   'window-cat-portrait': ['photos/detail-pet.jpg', 'Window Cat Portrait'],
   'sunburst-round-rug': ['photos/hero-rug.jpg', 'Sunburst Round Rug'],
   'cloud-desk-mat': ['photos/detail-rug.jpg', 'Cloud Desk Mat'],
+  'anniversary-name-plaque': ['photos/wedding-rug.jpg', 'Anniversary Name Plaque'],
+  'floral-couple-wall-hanging': ['photos/detail-wedding.jpg', 'Floral Couple Wall Hanging'],
+  'round-mirror-frame': ['collections/frame-bow-mirror.webp', 'Round Mirror Frame'],
+  'sports-number-frame': ['collections/frame-jersey-seven.webp', 'Sports Number Frame'],
+  'dog-portrait-keepsake': ['photos/custom-portrait.jpg', 'Dog Portrait Keepsake'],
+  'pet-memorial-portrait': ['photos/pet-portrait.jpg', 'Pet Memorial Portrait'],
+  'heart-shaped-rug': ['collections/rug-biscuit.webp', 'Heart Shaped Rug'],
 };
 
 /** Stores one sample picture the way an upload would, and returns its file id. Run again, it reuses it. */
