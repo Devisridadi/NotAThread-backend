@@ -1,0 +1,34 @@
+# Render Blueprint: the free backend. The database is Supabase and the emails go through Brevo.
+# Secrets are left blank here (sync: false); you type them in the Render page, never in this file.
+services:
+  - type: web
+    name: notathread-backend
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/v1/health
+    envVars:
+      - { key: NODE_ENV, value: production }
+      - { key: TRUST_PROXY, value: "1" }
+      - { key: RUN_JOBS_IN_API, value: "true" }
+      - { key: STORAGE_DRIVER, value: r2 }
+      - { key: S3_FORCE_PATH_STYLE, value: "true" }
+      - { key: S3_REGION, value: ap-southeast-2 }
+      - { key: SMTP_PORT, value: "2525" }
+      - { key: DATABASE_URL, sync: false }
+      - { key: SESSION_SECRET, generateValue: true }
+      - { key: CSRF_SECRET, generateValue: true }
+      - { key: REVALIDATE_SECRET, sync: false }
+      - { key: WEB_REVALIDATE_URL, sync: false }
+      - { key: APP_BASE_URL, sync: false }
+      - { key: ADMIN_BASE_URL, sync: false }
+      - { key: SMTP_HOST, value: smtp-relay.brevo.com }
+      - { key: SMTP_USER, sync: false }
+      - { key: EMAIL_FROM, sync: false }
+      - { key: ADMIN_NOTIFY_EMAIL, value: notathreadofficial@gmail.com }
+      - { key: SMTP_PASS, sync: false }
+      - { key: S3_ENDPOINT, sync: false }
+      - { key: S3_ACCESS_KEY_ID, sync: false }
+      - { key: S3_SECRET_ACCESS_KEY, sync: false }
+      - { key: S3_BUCKET_PUBLIC, value: public }
+      - { key: S3_BUCKET_PRIVATE, value: private }
+      - { key: PUBLIC_ASSET_BASE_URL, sync: false }

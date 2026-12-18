@@ -52,6 +52,8 @@ const schema = z.object({
   STORAGE_LOCAL_DIR: z.string().default('.local/storage'),
   S3_ENDPOINT: url.optional(),
   S3_REGION: z.string().default('auto'),
+  /** Path-style addresses: needed by Supabase Storage and MinIO, not by Cloudflare R2. */
+  S3_FORCE_PATH_STYLE: flag.default(false),
   S3_ACCESS_KEY_ID: z.string().optional(),
   S3_SECRET_ACCESS_KEY: z.string().optional(),
   S3_BUCKET_PUBLIC: z.string().optional(),

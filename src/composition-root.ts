@@ -109,6 +109,7 @@ export function buildServices(env: Env, role: 'api' | 'worker' | 'script', overr
       accessKeyId: env.S3_ACCESS_KEY_ID!,
       secretAccessKey: env.S3_SECRET_ACCESS_KEY!,
       buckets: { public: env.S3_BUCKET_PUBLIC!, private: env.S3_BUCKET_PRIVATE! },
+      forcePathStyle: env.S3_FORCE_PATH_STYLE,
     });
   const files = createFilesModule({
     database,
