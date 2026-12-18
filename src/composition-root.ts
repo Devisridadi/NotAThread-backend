@@ -54,10 +54,12 @@ export function buildServices(env: Env, role: 'api' | 'worker' | 'script', overr
   const database = createDatabase(env.DATABASE_URL, env.DATABASE_POOL_MAX, (code) =>
     logger.error({ errorCode: code }, 'a database connection was lost'),
   );
+  // On a host with no separate worker the API also runs the jobs (RUN_JOBS_IN_API).
+  const runsJobs = role === 'worker' || (role === 'api' && env.RUN_JOBS_IN_API);
   const queue = createQueue({
     connectionString: env.DATABASE_URL,
-    maxConnections: role === 'worker' ? 4 : 2,
-    worker: role === 'worker',
+    maxConnections: runsJobs ? 4 : 2,
+    worker: runsJobs,
     pollingIntervalSeconds: overrides.pollingIntervalSeconds,
     onError: () => logger.error('the job queue reported an error'),
   });

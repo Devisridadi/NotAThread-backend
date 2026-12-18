@@ -7,6 +7,7 @@ const services = buildServices(env, 'api');
 
 try {
   await services.queue.start();
+  if (env.RUN_JOBS_IN_API) await services.startJobs();
 } catch (error) {
   services.logger.error(
     { error: describeError(error) },

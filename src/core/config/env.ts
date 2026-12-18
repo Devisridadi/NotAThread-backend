@@ -61,6 +61,9 @@ const schema = z.object({
   /** Where public pictures are served from. Relative means the API's own `/api/v1/assets` path. */
   PUBLIC_ASSET_BASE_URL: z.string().default('/api/v1/assets'),
 
+  /** Run the background jobs inside the API process: for hosts with no separate worker (free plans). */
+  RUN_JOBS_IN_API: flag.default(false),
+
   /** The worker's nightly database backup into the private file store (docs/backups.md). */
   BACKUP_ENABLED: flag.default(true),
   /** The folder of pg_dump and pg_restore, when they are not on the PATH. */
