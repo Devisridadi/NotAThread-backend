@@ -32,7 +32,8 @@ function grants(role: string): string[] {
 
 /** The role the app connects as, taken from DATABASE_URL. */
 function roleOf(connectionString: string): string {
-  const role = decodeURIComponent(new URL(connectionString).username);
+  // Poolers such as Supabase's add the project after a dot: `nat_app.<project>` is the role `nat_app`.
+  const role = decodeURIComponent(new URL(connectionString).username).split('.')[0] ?? '';
   if (!/^[a-z_][a-z0-9_]*$/.test(role)) throw new Error('DATABASE_URL must name a simple lower-case role.');
   return role;
 }
