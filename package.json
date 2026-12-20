@@ -22,6 +22,7 @@
     "db:migrate:test": "tsx --env-file-if-exists=.env.test scripts/db-migrate.ts",
     "db:seed": "tsx --env-file-if-exists=.env scripts/db-seed.ts",
     "admin:create": "tsx --env-file-if-exists=.env scripts/admin-create.ts",
+    "catalog:init": "tsx --env-file-if-exists=.env scripts/catalog-init.ts",
     "test": "node scripts/test.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "lint:boundaries": "depcruise src scripts --config dependency-cruiser.cjs",
